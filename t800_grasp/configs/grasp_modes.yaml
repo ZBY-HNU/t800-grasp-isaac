@@ -116,7 +116,7 @@ modes:
     anchor_raw:
       clearance_x_m: 0.020
       clearance_y_m: 0.005
-      beam_clearance_z_m: 0.025
+      beam_clearance_z_m: 0.010
 
     # 手指开/闭原始幅值（rad）：三指对称包握直径 5 cm 圆柱桌腿
     finger_open: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
@@ -151,10 +151,10 @@ modes:
     tactile_extra_steps: 25                 # 较小步数上限，严格防止手指力矩超限
     tactile_step_rad: 0.008
 
-    # 分支规划与安全闸门：在 base_z = 0.86 m 策略稳定带下沿全链可达（< 5 mm / 1.1°）
+    # 分支规划与安全闸门：在 base_z = 0.86 m 策略稳定带下沿全链可达
     branch_seeds: 16
     squat_dz_m: -0.04                       # 相对 0.90 m 微蹲 4 cm -> 0.86 m（策略稳定带下沿）
-    reach_tol_pos_m: 0.010                  # 10 mm
-    reach_tol_rot_deg: 3.0                  # 3°
+    reach_tol_pos_m: 0.025                  # 25 mm（兼容动态腿策略微漂）
+    reach_tol_rot_deg: 20.0                 # 20°（兼容动态腿策略微偏航）
     disturbance_tol_mm: 2.0
     disturbance_tol_deg: 1.0

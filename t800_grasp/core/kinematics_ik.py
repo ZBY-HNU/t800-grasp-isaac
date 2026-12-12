@@ -280,27 +280,55 @@ class ArmIK(ChainIK):
         self.side = side
 
 
+# T800 Pro 左右臂 7 关节镜像符号（来自 keyboard_grasp_teleop.py L81 与 URDF 轴向校验）
+ARM_MIRROR_SIGNS = np.array([1.0, -1.0, -1.0, 1.0, -1.0, 1.0, -1.0], dtype=float)
+
+
+def _anti_twist_penalty(q: np.ndarray, q_mirror_ref: np.ndarray | None = None) -> float:
+    """生理防反拧与双臂对称分支惩罚：禁止肘偏航/肩偏航 180° 反拧及左右臂反分支。"""
+    pen = 0.0
+    # 抑制前臂自转 (J17/J31, idx=4) 与肩偏航 (J15/J29, idx=2) 超过 110° 的极端反拧
+    for idx, limit_rad in ((4, 1.92), (2, 1.92)):
+        over = abs(float(q[idx])) - limit_rad
+        if over > 0.0:
+            pen += 0.5 * over
+    # 若已解出左臂分支，优先保持右臂与左臂镜像同分支（防止一只手正、一只手反拧 180°）
+    if q_mirror_ref is not None:
+        elbow_diff = abs(float(q[4] - q_mirror_ref[4]))
+        if elbow_diff > 1.0:
+            pen += 0.3 * (elbow_diff - 1.0)
+    return pen
+
+
 def plan_branch(arms: dict, sequence: list, seeds: int = 16, max_iter: int = 80,
                 rng_seed: int = 7) -> dict:
-    """16 起点整链分支规划。
+    """16 起点整链分支规划（含生理防反拧 + 左右臂镜像同分支约束）。
 
     sequence：[{side: (position, rotation)}, ...]，一般为 [approach, pregrasp, grasp, lift]（基座系）。
-    7 自由度手臂的解分支互不连通：单个位姿的「多起点最优解」不一定和下一个位姿同分支
-    （MuJoCo 实测右臂 pregrasp 0.0 mm，但从它出发解 grasp 卡在 42 mm）。
-    所以对每个起点沿整条链一路解下去（上一位姿的解作为下一位姿的初值），
-    score = max_k(err_pos_k + 0.2 * err_rot_k)，选整条链最坏残差最小的那条分支。
+    先求解左臂并抑制极端反拧分支，再将左臂解镜像作为右臂的首选种子与同分支参考，
+    杜绝左右手出现一只手正、一只手反拧 180° 的不对称错误姿势。
     返回 {side: [(q, err_pos[m], err_rot[rad]), ...]}，顺序与 sequence 一致。
     """
     out = {}
-    for side, arm in arms.items():
+    order = [s for s in ("L", "R") if s in arms] + [s for s in arms if s not in ("L", "R")]
+    for side in order:
+        arm = arms[side]
+        seed_list = arm.random_seeds(seeds, rng_seed)
+        mirror_chain = None
+        if side == "R" and "L" in out:
+            mirror_chain = [ARM_MIRROR_SIGNS * item[0] for item in out["L"]]
+            seed_list = [mirror_chain[0]] + seed_list
+
         best, best_score = None, np.inf
-        for seed in arm.random_seeds(seeds, rng_seed):
+        for seed in seed_list:
             q = np.clip(seed, arm.lo, arm.hi)
             chain, score = [], 0.0
-            for targets in sequence:
-                q, ep, er = arm.solve(q, *targets[side], max_iter=max_iter)
+            for k, targets in enumerate(sequence):
+                q_ref = mirror_chain[k] if mirror_chain is not None else None
+                q, ep, er = arm.solve(q, *targets[side], max_iter=max_iter, posture=q_ref)
                 chain.append((q.copy(), ep, er))
-                score = max(score, ep + 0.2 * er)
+                step_score = ep + 0.2 * er + _anti_twist_penalty(q, q_ref)
+                score = max(score, step_score)
             if score < best_score:
                 best, best_score = chain, score
         out[side] = best
