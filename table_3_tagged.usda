@@ -1,0 +1,228 @@
+#usda 1.0
+(
+    defaultPrim = "Table"
+    metersPerUnit = 1
+    upAxis = "Z"
+)
+
+# table_3 with four AprilTag 36h11 stickers (ids 10-13) lying flat on the
+# tabletop, two near each end (x = +/-0.45 m, y = +/-0.15 m).
+# Code 100 mm, patch 125 mm, normals +z, so a robot standing
+# at either end can localise the table.
+def Xform "Table" (
+    prepend references = @./table_3/table_3.usda@
+)
+{
+    def Scope "Tags"
+    {
+        def Mesh "Tag_10" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+        )
+        {
+            uniform bool doubleSided = 1
+            int[] faceVertexCounts = [4]
+            int[] faceVertexIndices = [0, 1, 2, 3]
+            rel material:binding = </Table/Tags/Looks/Tag10>
+            normal3f[] normals = [(0.0, 0.0, 1.0), (0.0, 0.0, 1.0), (0.0, 0.0, 1.0), (0.0, 0.0, 1.0)] (
+                interpolation = "vertex"
+            )
+            point3f[] points = [(-0.512500, 0.212500, 0.800500), (-0.512500, 0.087500, 0.800500), (-0.387500, 0.087500, 0.800500), (-0.387500, 0.212500, 0.800500)]
+            texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (
+                interpolation = "vertex"
+            )
+            uniform token subdivisionScheme = "none"
+        }
+        def Mesh "Tag_11" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+        )
+        {
+            uniform bool doubleSided = 1
+            int[] faceVertexCounts = [4]
+            int[] faceVertexIndices = [0, 1, 2, 3]
+            rel material:binding = </Table/Tags/Looks/Tag11>
+            normal3f[] normals = [(0.0, 0.0, 1.0), (0.0, 0.0, 1.0), (0.0, 0.0, 1.0), (0.0, 0.0, 1.0)] (
+                interpolation = "vertex"
+            )
+            point3f[] points = [(-0.512500, -0.087500, 0.800500), (-0.512500, -0.212500, 0.800500), (-0.387500, -0.212500, 0.800500), (-0.387500, -0.087500, 0.800500)]
+            texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (
+                interpolation = "vertex"
+            )
+            uniform token subdivisionScheme = "none"
+        }
+        def Mesh "Tag_12" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+        )
+        {
+            uniform bool doubleSided = 1
+            int[] faceVertexCounts = [4]
+            int[] faceVertexIndices = [0, 1, 2, 3]
+            rel material:binding = </Table/Tags/Looks/Tag12>
+            normal3f[] normals = [(0.0, 0.0, 1.0), (0.0, 0.0, 1.0), (0.0, 0.0, 1.0), (0.0, 0.0, 1.0)] (
+                interpolation = "vertex"
+            )
+            point3f[] points = [(0.512500, 0.087500, 0.800500), (0.512500, 0.212500, 0.800500), (0.387500, 0.212500, 0.800500), (0.387500, 0.087500, 0.800500)]
+            texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (
+                interpolation = "vertex"
+            )
+            uniform token subdivisionScheme = "none"
+        }
+        def Mesh "Tag_13" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+        )
+        {
+            uniform bool doubleSided = 1
+            int[] faceVertexCounts = [4]
+            int[] faceVertexIndices = [0, 1, 2, 3]
+            rel material:binding = </Table/Tags/Looks/Tag13>
+            normal3f[] normals = [(0.0, 0.0, 1.0), (0.0, 0.0, 1.0), (0.0, 0.0, 1.0), (0.0, 0.0, 1.0)] (
+                interpolation = "vertex"
+            )
+            point3f[] points = [(0.512500, -0.212500, 0.800500), (0.512500, -0.087500, 0.800500), (0.387500, -0.087500, 0.800500), (0.387500, -0.212500, 0.800500)]
+            texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (
+                interpolation = "vertex"
+            )
+            uniform token subdivisionScheme = "none"
+        }
+
+        def Scope "Looks"
+        {
+            def Material "Tag10"
+            {
+                token outputs:surface.connect = </Table/Tags/Looks/Tag10/PreviewSurface.outputs:surface>
+
+                def Shader "PreviewSurface"
+                {
+                    uniform token info:id = "UsdPreviewSurface"
+                    color3f inputs:diffuseColor.connect = </Table/Tags/Looks/Tag10/DiffuseTex.outputs:rgb>
+                    float inputs:metallic = 0
+                    float inputs:roughness = 0.95
+                    float inputs:specular = 0.1
+                    token outputs:surface
+                }
+
+                def Shader "DiffuseTex"
+                {
+                    uniform token info:id = "UsdUVTexture"
+                    float4 inputs:bias = (0, 0, 0, 0)
+                    asset inputs:file = @./apriltag/tag36h11_id10_100mm.png@
+                    float4 inputs:scale = (1, 1, 1, 1)
+                    token inputs:sourceColorSpace = "sRGB"
+                    float2 inputs:st.connect = </Table/Tags/Looks/Tag10/StReader.outputs:result>
+                    token inputs:wrapS = "clamp"
+                    token inputs:wrapT = "clamp"
+                    float3 outputs:rgb
+                }
+
+                def Shader "StReader"
+                {
+                    uniform token info:id = "UsdPrimvarReader_float2"
+                    token inputs:varname = "st"
+                    float2 outputs:result
+                }
+            }
+            def Material "Tag11"
+            {
+                token outputs:surface.connect = </Table/Tags/Looks/Tag11/PreviewSurface.outputs:surface>
+
+                def Shader "PreviewSurface"
+                {
+                    uniform token info:id = "UsdPreviewSurface"
+                    color3f inputs:diffuseColor.connect = </Table/Tags/Looks/Tag11/DiffuseTex.outputs:rgb>
+                    float inputs:metallic = 0
+                    float inputs:roughness = 0.95
+                    float inputs:specular = 0.1
+                    token outputs:surface
+                }
+
+                def Shader "DiffuseTex"
+                {
+                    uniform token info:id = "UsdUVTexture"
+                    float4 inputs:bias = (0, 0, 0, 0)
+                    asset inputs:file = @./apriltag/tag36h11_id11_100mm.png@
+                    float4 inputs:scale = (1, 1, 1, 1)
+                    token inputs:sourceColorSpace = "sRGB"
+                    float2 inputs:st.connect = </Table/Tags/Looks/Tag11/StReader.outputs:result>
+                    token inputs:wrapS = "clamp"
+                    token inputs:wrapT = "clamp"
+                    float3 outputs:rgb
+                }
+
+                def Shader "StReader"
+                {
+                    uniform token info:id = "UsdPrimvarReader_float2"
+                    token inputs:varname = "st"
+                    float2 outputs:result
+                }
+            }
+            def Material "Tag12"
+            {
+                token outputs:surface.connect = </Table/Tags/Looks/Tag12/PreviewSurface.outputs:surface>
+
+                def Shader "PreviewSurface"
+                {
+                    uniform token info:id = "UsdPreviewSurface"
+                    color3f inputs:diffuseColor.connect = </Table/Tags/Looks/Tag12/DiffuseTex.outputs:rgb>
+                    float inputs:metallic = 0
+                    float inputs:roughness = 0.95
+                    float inputs:specular = 0.1
+                    token outputs:surface
+                }
+
+                def Shader "DiffuseTex"
+                {
+                    uniform token info:id = "UsdUVTexture"
+                    float4 inputs:bias = (0, 0, 0, 0)
+                    asset inputs:file = @./apriltag/tag36h11_id12_100mm.png@
+                    float4 inputs:scale = (1, 1, 1, 1)
+                    token inputs:sourceColorSpace = "sRGB"
+                    float2 inputs:st.connect = </Table/Tags/Looks/Tag12/StReader.outputs:result>
+                    token inputs:wrapS = "clamp"
+                    token inputs:wrapT = "clamp"
+                    float3 outputs:rgb
+                }
+
+                def Shader "StReader"
+                {
+                    uniform token info:id = "UsdPrimvarReader_float2"
+                    token inputs:varname = "st"
+                    float2 outputs:result
+                }
+            }
+            def Material "Tag13"
+            {
+                token outputs:surface.connect = </Table/Tags/Looks/Tag13/PreviewSurface.outputs:surface>
+
+                def Shader "PreviewSurface"
+                {
+                    uniform token info:id = "UsdPreviewSurface"
+                    color3f inputs:diffuseColor.connect = </Table/Tags/Looks/Tag13/DiffuseTex.outputs:rgb>
+                    float inputs:metallic = 0
+                    float inputs:roughness = 0.95
+                    float inputs:specular = 0.1
+                    token outputs:surface
+                }
+
+                def Shader "DiffuseTex"
+                {
+                    uniform token info:id = "UsdUVTexture"
+                    float4 inputs:bias = (0, 0, 0, 0)
+                    asset inputs:file = @./apriltag/tag36h11_id13_100mm.png@
+                    float4 inputs:scale = (1, 1, 1, 1)
+                    token inputs:sourceColorSpace = "sRGB"
+                    float2 inputs:st.connect = </Table/Tags/Looks/Tag13/StReader.outputs:result>
+                    token inputs:wrapS = "clamp"
+                    token inputs:wrapT = "clamp"
+                    float3 outputs:rgb
+                }
+
+                def Shader "StReader"
+                {
+                    uniform token info:id = "UsdPrimvarReader_float2"
+                    token inputs:varname = "st"
+                    float2 outputs:result
+                }
+            }
+
+        }
+    }
+}

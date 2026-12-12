@@ -1,0 +1,400 @@
+#usda 1.0
+(
+    defaultPrim = "World"
+    metersPerUnit = 1
+    upAxis = "Z"
+)
+
+def Xform "World"
+{
+    over "DomeLight" (
+        active = false
+    )
+    {
+    }
+
+    over "SunLight" (
+        active = false
+    )
+    {
+    }
+
+    def Scope "CeilingLights"
+    {
+        def SphereLight "Spot_0_0" (
+            prepend apiSchemas = ["ShapingAPI"]
+        )
+        {
+            color3f inputs:color = (1, 0.72, 0.42)
+            float inputs:exposure = 9
+            float inputs:intensity = 5000
+            float inputs:radius = 0.03
+            float inputs:shaping:cone:angle = 65
+            float inputs:shaping:cone:softness = 0.5
+            float3 xformOp:rotateXYZ = (0, 0, 0)
+            double3 xformOp:translate = (-6, -6, 3.9)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+
+        def SphereLight "Spot_0_1" (
+            prepend apiSchemas = ["ShapingAPI"]
+        )
+        {
+            color3f inputs:color = (1, 0.97, 0.93)
+            float inputs:exposure = 9
+            float inputs:intensity = 5000
+            float inputs:radius = 0.03
+            float inputs:shaping:cone:angle = 65
+            float inputs:shaping:cone:softness = 0.5
+            float3 xformOp:rotateXYZ = (0, 0, 0)
+            double3 xformOp:translate = (-6, -3, 3.9)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+
+        def SphereLight "Spot_0_2" (
+            prepend apiSchemas = ["ShapingAPI"]
+        )
+        {
+            color3f inputs:color = (1, 0.72, 0.42)
+            float inputs:exposure = 9
+            float inputs:intensity = 5000
+            float inputs:radius = 0.03
+            float inputs:shaping:cone:angle = 65
+            float inputs:shaping:cone:softness = 0.5
+            float3 xformOp:rotateXYZ = (0, 0, 0)
+            double3 xformOp:translate = (-6, 0, 3.9)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+
+        def SphereLight "Spot_0_3" (
+            prepend apiSchemas = ["ShapingAPI"]
+        )
+        {
+            color3f inputs:color = (1, 0.97, 0.93)
+            float inputs:exposure = 9
+            float inputs:intensity = 5000
+            float inputs:radius = 0.03
+            float inputs:shaping:cone:angle = 65
+            float inputs:shaping:cone:softness = 0.5
+            float3 xformOp:rotateXYZ = (0, 0, 0)
+            double3 xformOp:translate = (-6, 3, 3.9)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+
+        def SphereLight "Spot_0_4" (
+            prepend apiSchemas = ["ShapingAPI"]
+        )
+        {
+            color3f inputs:color = (1, 0.72, 0.42)
+            float inputs:exposure = 9
+            float inputs:intensity = 5000
+            float inputs:radius = 0.03
+            float inputs:shaping:cone:angle = 65
+            float inputs:shaping:cone:softness = 0.5
+            float3 xformOp:rotateXYZ = (0, 0, 0)
+            double3 xformOp:translate = (-6, 6, 3.9)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+
+        def SphereLight "Spot_1_0" (
+            prepend apiSchemas = ["ShapingAPI"]
+        )
+        {
+            color3f inputs:color = (1, 0.97, 0.93)
+            float inputs:exposure = 9
+            float inputs:intensity = 5000
+            float inputs:radius = 0.03
+            float inputs:shaping:cone:angle = 65
+            float inputs:shaping:cone:softness = 0.5
+            float3 xformOp:rotateXYZ = (0, 0, 0)
+            double3 xformOp:translate = (-3, -6, 3.9)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+
+        def SphereLight "Spot_1_1" (
+            prepend apiSchemas = ["ShapingAPI"]
+        )
+        {
+            color3f inputs:color = (1, 0.72, 0.42)
+            float inputs:exposure = 9
+            float inputs:intensity = 5000
+            float inputs:radius = 0.03
+            float inputs:shaping:cone:angle = 65
+            float inputs:shaping:cone:softness = 0.5
+            float3 xformOp:rotateXYZ = (0, 0, 0)
+            double3 xformOp:translate = (-3, -3, 3.9)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+
+        def SphereLight "Spot_1_2" (
+            prepend apiSchemas = ["ShapingAPI"]
+        )
+        {
+            color3f inputs:color = (1, 0.97, 0.93)
+            float inputs:exposure = 9
+            float inputs:intensity = 5000
+            float inputs:radius = 0.03
+            float inputs:shaping:cone:angle = 65
+            float inputs:shaping:cone:softness = 0.5
+            float3 xformOp:rotateXYZ = (0, 0, 0)
+            double3 xformOp:translate = (-3, 0, 3.9)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+
+        def SphereLight "Spot_1_3" (
+            prepend apiSchemas = ["ShapingAPI"]
+        )
+        {
+            color3f inputs:color = (1, 0.72, 0.42)
+            float inputs:exposure = 9
+            float inputs:intensity = 5000
+            float inputs:radius = 0.03
+            float inputs:shaping:cone:angle = 65
+            float inputs:shaping:cone:softness = 0.5
+            float3 xformOp:rotateXYZ = (0, 0, 0)
+            double3 xformOp:translate = (-3, 3, 3.9)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+
+        def SphereLight "Spot_1_4" (
+            prepend apiSchemas = ["ShapingAPI"]
+        )
+        {
+            color3f inputs:color = (1, 0.97, 0.93)
+            float inputs:exposure = 9
+            float inputs:intensity = 5000
+            float inputs:radius = 0.03
+            float inputs:shaping:cone:angle = 65
+            float inputs:shaping:cone:softness = 0.5
+            float3 xformOp:rotateXYZ = (0, 0, 0)
+            double3 xformOp:translate = (-3, 6, 3.9)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+
+        def SphereLight "Spot_2_0" (
+            prepend apiSchemas = ["ShapingAPI"]
+        )
+        {
+            color3f inputs:color = (1, 0.72, 0.42)
+            float inputs:exposure = 9
+            float inputs:intensity = 5000
+            float inputs:radius = 0.03
+            float inputs:shaping:cone:angle = 65
+            float inputs:shaping:cone:softness = 0.5
+            float3 xformOp:rotateXYZ = (0, 0, 0)
+            double3 xformOp:translate = (0, -6, 3.9)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+
+        def SphereLight "Spot_2_1" (
+            prepend apiSchemas = ["ShapingAPI"]
+        )
+        {
+            color3f inputs:color = (1, 0.97, 0.93)
+            float inputs:exposure = 9
+            float inputs:intensity = 5000
+            float inputs:radius = 0.03
+            float inputs:shaping:cone:angle = 65
+            float inputs:shaping:cone:softness = 0.5
+            float3 xformOp:rotateXYZ = (0, 0, 0)
+            double3 xformOp:translate = (0, -3, 3.9)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+
+        def SphereLight "Spot_2_2" (
+            prepend apiSchemas = ["ShapingAPI"]
+        )
+        {
+            color3f inputs:color = (1, 0.72, 0.42)
+            float inputs:exposure = 9
+            float inputs:intensity = 5000
+            float inputs:radius = 0.03
+            float inputs:shaping:cone:angle = 65
+            float inputs:shaping:cone:softness = 0.5
+            float3 xformOp:rotateXYZ = (0, 0, 0)
+            double3 xformOp:translate = (0, 0, 3.9)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+
+        def SphereLight "Spot_2_3" (
+            prepend apiSchemas = ["ShapingAPI"]
+        )
+        {
+            color3f inputs:color = (1, 0.97, 0.93)
+            float inputs:exposure = 9
+            float inputs:intensity = 5000
+            float inputs:radius = 0.03
+            float inputs:shaping:cone:angle = 65
+            float inputs:shaping:cone:softness = 0.5
+            float3 xformOp:rotateXYZ = (0, 0, 0)
+            double3 xformOp:translate = (0, 3, 3.9)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+
+        def SphereLight "Spot_2_4" (
+            prepend apiSchemas = ["ShapingAPI"]
+        )
+        {
+            color3f inputs:color = (1, 0.72, 0.42)
+            float inputs:exposure = 9
+            float inputs:intensity = 5000
+            float inputs:radius = 0.03
+            float inputs:shaping:cone:angle = 65
+            float inputs:shaping:cone:softness = 0.5
+            float3 xformOp:rotateXYZ = (0, 0, 0)
+            double3 xformOp:translate = (0, 6, 3.9)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+
+        def SphereLight "Spot_3_0" (
+            prepend apiSchemas = ["ShapingAPI"]
+        )
+        {
+            color3f inputs:color = (1, 0.97, 0.93)
+            float inputs:exposure = 9
+            float inputs:intensity = 5000
+            float inputs:radius = 0.03
+            float inputs:shaping:cone:angle = 65
+            float inputs:shaping:cone:softness = 0.5
+            float3 xformOp:rotateXYZ = (0, 0, 0)
+            double3 xformOp:translate = (3, -6, 3.9)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+
+        def SphereLight "Spot_3_1" (
+            prepend apiSchemas = ["ShapingAPI"]
+        )
+        {
+            color3f inputs:color = (1, 0.72, 0.42)
+            float inputs:exposure = 9
+            float inputs:intensity = 5000
+            float inputs:radius = 0.03
+            float inputs:shaping:cone:angle = 65
+            float inputs:shaping:cone:softness = 0.5
+            float3 xformOp:rotateXYZ = (0, 0, 0)
+            double3 xformOp:translate = (3, -3, 3.9)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+
+        def SphereLight "Spot_3_2" (
+            prepend apiSchemas = ["ShapingAPI"]
+        )
+        {
+            color3f inputs:color = (1, 0.97, 0.93)
+            float inputs:exposure = 9
+            float inputs:intensity = 5000
+            float inputs:radius = 0.03
+            float inputs:shaping:cone:angle = 65
+            float inputs:shaping:cone:softness = 0.5
+            float3 xformOp:rotateXYZ = (0, 0, 0)
+            double3 xformOp:translate = (3, 0, 3.9)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+
+        def SphereLight "Spot_3_3" (
+            prepend apiSchemas = ["ShapingAPI"]
+        )
+        {
+            color3f inputs:color = (1, 0.72, 0.42)
+            float inputs:exposure = 9
+            float inputs:intensity = 5000
+            float inputs:radius = 0.03
+            float inputs:shaping:cone:angle = 65
+            float inputs:shaping:cone:softness = 0.5
+            float3 xformOp:rotateXYZ = (0, 0, 0)
+            double3 xformOp:translate = (3, 3, 3.9)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+
+        def SphereLight "Spot_3_4" (
+            prepend apiSchemas = ["ShapingAPI"]
+        )
+        {
+            color3f inputs:color = (1, 0.97, 0.93)
+            float inputs:exposure = 9
+            float inputs:intensity = 5000
+            float inputs:radius = 0.03
+            float inputs:shaping:cone:angle = 65
+            float inputs:shaping:cone:softness = 0.5
+            float3 xformOp:rotateXYZ = (0, 0, 0)
+            double3 xformOp:translate = (3, 6, 3.9)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+
+        def SphereLight "Spot_4_0" (
+            prepend apiSchemas = ["ShapingAPI"]
+        )
+        {
+            color3f inputs:color = (1, 0.72, 0.42)
+            float inputs:exposure = 9
+            float inputs:intensity = 5000
+            float inputs:radius = 0.03
+            float inputs:shaping:cone:angle = 65
+            float inputs:shaping:cone:softness = 0.5
+            float3 xformOp:rotateXYZ = (0, 0, 0)
+            double3 xformOp:translate = (6, -6, 3.9)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+
+        def SphereLight "Spot_4_1" (
+            prepend apiSchemas = ["ShapingAPI"]
+        )
+        {
+            color3f inputs:color = (1, 0.97, 0.93)
+            float inputs:exposure = 9
+            float inputs:intensity = 5000
+            float inputs:radius = 0.03
+            float inputs:shaping:cone:angle = 65
+            float inputs:shaping:cone:softness = 0.5
+            float3 xformOp:rotateXYZ = (0, 0, 0)
+            double3 xformOp:translate = (6, -3, 3.9)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+
+        def SphereLight "Spot_4_2" (
+            prepend apiSchemas = ["ShapingAPI"]
+        )
+        {
+            color3f inputs:color = (1, 0.72, 0.42)
+            float inputs:exposure = 9
+            float inputs:intensity = 5000
+            float inputs:radius = 0.03
+            float inputs:shaping:cone:angle = 65
+            float inputs:shaping:cone:softness = 0.5
+            float3 xformOp:rotateXYZ = (0, 0, 0)
+            double3 xformOp:translate = (6, 0, 3.9)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+
+        def SphereLight "Spot_4_3" (
+            prepend apiSchemas = ["ShapingAPI"]
+        )
+        {
+            color3f inputs:color = (1, 0.97, 0.93)
+            float inputs:exposure = 9
+            float inputs:intensity = 5000
+            float inputs:radius = 0.03
+            float inputs:shaping:cone:angle = 65
+            float inputs:shaping:cone:softness = 0.5
+            float3 xformOp:rotateXYZ = (0, 0, 0)
+            double3 xformOp:translate = (6, 3, 3.9)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+
+        def SphereLight "Spot_4_4" (
+            prepend apiSchemas = ["ShapingAPI"]
+        )
+        {
+            color3f inputs:color = (1, 0.72, 0.42)
+            float inputs:exposure = 9
+            float inputs:intensity = 5000
+            float inputs:radius = 0.03
+            float inputs:shaping:cone:angle = 65
+            float inputs:shaping:cone:softness = 0.5
+            float3 xformOp:rotateXYZ = (0, 0, 0)
+            double3 xformOp:translate = (6, 6, 3.9)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+    }
+}
+

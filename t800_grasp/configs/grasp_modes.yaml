@@ -1,0 +1,160 @@
+# ==============================================================================
+# T800 Pro 上肢抓取 —— 双模式参数配置（crossbeam / table_leg）
+# ==============================================================================
+# 设计原则：
+#   1. 两套模式字段统一，只存原始标定量，派生量（旋转矩阵、抓取点、闭合角等）由
+#      `t800_grasp/core/config_loader.py` 动态计算。
+#   2. 换桌子时若只需微调抓取点或手指闭合量，直接改本文件即可，状态机代码无需修改。
+#   3. 频率换算说明（交接报告 §4.2 P1-10）：
+#      MuJoCo 阶段为 500 Hz 物理 / 50 Hz 控制（20 ms/tick），稳定门限 8 tick = 160 ms，
+#      加压步进每 3 tick = 60 ms。Isaac Sim 为 200 Hz 物理 / 100 Hz 控制（10 ms/tick），
+#      对应换算为：稳定门限 16 tick（160 ms），加压步进每 6 tick（60 ms）。
+# ==============================================================================
+
+modes:
+  # ----------------------------------------------------------------------------
+  # 模式 1：crossbeam（扣抓横梁 —— 移植自 MuJoCo 验证通过的默认方案）
+  # ----------------------------------------------------------------------------
+  # 构型原理：
+  #   * 掌心正对桌端面，食指 + 中指绕入端面与近端横梁（CrossBeamNear, x∈[-0.56,-0.54]）
+  #     之间的空档，闭合后双指远节水平托住横梁底面（z = 0.74 m）；
+  #   * 加压时指尖反向补偿（squeeze_tip_factor = -1.0），保证远节始终水平平贴梁底；
+  #   * 拇指抵住桌端面做辅助夹持（不承重、封顶 0.15 rad、抬升期不补压）；
+  #   * 默认方案 B（锁死双臂关节，靠下肢起身把桌子带离地面）。
+  crossbeam:
+    description: "扣抓近端横梁（食指+中指扣梁底、指尖反向补偿、拇指抵端面辅助、方案 B 下肢微抬）"
+    anchor_type: "index_pip"
+
+    # 【换桌子只需修改此处】手腕朝向（桌子系，度）
+    orientation:
+      yaw_deg: 0.0
+      tilt_deg: 45.0
+      # 自动按食指/中指根关节高度差计算滚转角（≈ -12.53°），使两指远节等高贴梁底
+      auto_level_roll: true
+      roll_deg: 0.0
+
+    # 【换桌子只需修改此处】食指 PIP 关节在桌子系下的锚点原始量（m）
+    #   * end_inset_x_m = 0.015 → x = -0.585（离端面 1.5 cm，比横梁外侧面 -0.56 靠外 2.5 cm）
+    #   * y_m = 0.16（避开桌腿 y=0.25 与纵梁 y∈[0.235, 0.265]，间隙 ≥ 75 mm）
+    #   * clearance_z_m = 0.003 → z = 梁底(0.74) - 指尖等效半径(0.016) - 0.003 = 0.721 m
+    # 【RTX 服务器实跑标定项】Isaac 使用 carry_contact 凸包，首次实跑按穿模量微调 clearance_z_m
+    anchor_raw:
+      end_inset_x_m: 0.015
+      y_m: 0.16
+      clearance_z_m: 0.003
+
+    # 手指开/闭原始幅值（rad，正数；左右手符号由关节限位自动取）
+    # 顺序：[拇指根, 拇指中, 拇指尖, 食指根, 食指尖, 中指根, 中指尖]
+    finger_open: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    finger_close_raw:
+      thumb_base: 1.00
+      thumb_mid: 1.00
+      thumb_tip: 0.00
+      # 食指/中指由总弯曲角 T = atan2(cos(roll), tan(tilt)) 按 0.6/0.4 分配
+      index_base_ratio: 0.6
+      index_tip_ratio: 0.4
+
+    # 接近与抬升偏移（桌子系，m）
+    pregrasp_offset_m: [-0.08, 0.0, 0.0]    # 沿 -x 后撤 8 cm，退到桌端面外侧
+    approach_offset_m: [0.0, 0.0, 0.06]     # 预抓取正上方 6 cm
+    raise_offset_m: [0.0, 0.0, 0.15]        # 起点先原地抬手（世界系）
+    lift_rise_m: [0.0, 0.0, 0.04]           # 纯竖直抬升 4 cm
+    lift_target_rise_m: 0.04                # 桌端实测抬升闭环目标（m）
+    lift_plan: "B"                          # B = 锁上肢 + 下肢起身（默认）；A = 纯上肢抬
+
+    # 触觉闭环参数（已按 100 Hz 控制频率换算）
+    # 【RTX 服务器实跑标定项】根据 PhysX 接触力读数重标定 tactile_threshold_n
+    hook_fingers: ["INDEX", "MIDDLE"]
+    squeeze_fingers: ["INDEX", "MIDDLE"]
+    squeeze_tip_factor: -1.0                # 关键：加压时指尖反向补偿，远节保持水平贴梁底
+    assist_fingers: ["THUMB"]
+    assist_threshold_n: 1.0
+    assist_max_extra_rad: 0.15
+    assist_maintain: false
+    tactile_threshold_n: 1.0
+    tactile_stable_ticks: 16                # 100 Hz × 0.16 s = 16 tick（等价 MuJoCo 8 tick）
+    tactile_squeeze_interval_ticks: 6       # 100 Hz × 0.06 s = 6 tick（等价 MuJoCo 3 tick）
+    tactile_extra_steps: 40
+    tactile_step_rad: 0.01
+
+    # 分支规划与安全闸门
+    branch_seeds: 16                        # 16 起点整链规划，防止掉入 J14 肩滚转坏分支
+    # 【RTX 服务器实跑标定项】crossbeam 原在 0.82 m 舒适；在 0.86 m 稳定带内需结合站位实测
+    squat_dz_m: -0.04                       # 相对 0.90 m 下蹲 4 cm → 0.86 m（策略稳定带下沿）
+    reach_tol_pos_m: 0.015                  # 15 mm
+    reach_tol_rot_deg: 15.0                 # 15°（兼容动态腿策略微偏航）
+    disturbance_tol_mm: 2.0                 # 闭合前桌体扰动闸门：位移 ≤ 2 mm
+    disturbance_tol_deg: 1.0                # 闭合前桌体扰动闸门：转角 ≤ 1°
+
+  # ----------------------------------------------------------------------------
+  # 模式 2：table_leg（双手从正前方水平直推，虎口对准近端桌腿包握 + 紧贴梁底防滑）
+  # ----------------------------------------------------------------------------
+  # 构型原理：
+  #   * 近端两根圆柱桌腿位于 x = -0.55 m, y = ±0.25 m, 半径 0.025 m（直径 5 cm），
+  #     z = 0.74 m 以上接横梁、z = 0.75 m 以上接纵梁；
+  #   * 左右手像握竖直扶手一样从正前方（-x）水平直推（pregrasp 后退 10 cm），
+  #     手指(-z)朝 +x、虎口/大拇指侧(+x)朝 +z、掌心(-y)朝桌内，虎口正对圆柱桌腿；
+  #   * 握持高度紧贴横梁/纵梁底面正下方（z ≈ 0.695 m），三指（拇指+食指+中指）对称包握
+  #     圆柱桌腿，抬升时手背/虎口上缘顺带借梁底机械限位防滑脱，大幅降低手指弯曲力矩；
+  #   * 原生适配 base_z = 0.90 m 策略稳定带，默认方案 B（锁死双臂 + 下肢起身抬桌）。
+  table_leg:
+    description: "双手正前方水平包握近端圆柱桌腿（虎口对腿、紧贴梁底防滑、方案 B 下肢微抬）"
+    anchor_type: "leg_wrap"
+
+    # 【换桌子只需修改此处】手腕朝向（桌子系，度）
+    #   * 基准姿态 _NOMINAL_LEG_ROT：腕系 +x(虎口/拇指侧)->+z, -y(掌心)->-y(朝内), -z(手指)->+x(朝前)
+    #   * 经 pitch_deg = 75° 顺应手臂自然前伸下探，虎口(+x)正对圆柱桌腿(+0.97, 0, +0.26)、掌心(-y)贴腿内侧
+    orientation:
+      yaw_deg: 0.0
+      pitch_deg: 75.0
+      roll_deg: 0.0
+
+    # 【换桌子只需修改此处】虎口/掌心包握中心相对近端桌腿的偏移（m）
+    #   * clearance_x_m：相对桌腿中心(-0.55)沿 -x 偏置（0.020 m -> 锚点在 x=-0.570）
+    #   * clearance_y_m：相对桌腿外侧面(0.25+0.025=0.275)沿 +y 预留间隙（0.005 m -> y=0.280）
+    #   * beam_clearance_z_m：相对横梁底面(0.74 m)向下预留 2.5 cm（0.025 m -> z=0.715 m，虎口上缘紧贴梁底防滑）
+    anchor_raw:
+      clearance_x_m: 0.020
+      clearance_y_m: 0.005
+      beam_clearance_z_m: 0.025
+
+    # 手指开/闭原始幅值（rad）：三指对称包握直径 5 cm 圆柱桌腿
+    finger_open: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    finger_close_raw:
+      thumb_base: 0.85
+      thumb_mid: 0.80
+      thumb_tip: 0.35
+      index_base: 0.85
+      index_tip: 0.65
+      middle_base: 0.85
+      middle_tip: 0.65
+
+    # 接近与抬升偏移（桌子系，m）：从桌腿正前方(-x)水平直推，虎口卡住圆柱桌腿
+    pregrasp_offset_m: [-0.06, 0.0, 0.0]    # 从桌腿正前方后撤 6 cm，手张开对准桌腿
+    approach_offset_m: [0.0, 0.0, 0.04]     # 预抓取略上方 4 cm 过渡
+    raise_offset_m: [0.0, 0.0, 0.12]        # 起点先原地抬手（世界系）
+    lift_rise_m: [0.0, 0.0, 0.04]           # 纯竖直抬升 4 cm
+    lift_target_rise_m: 0.04
+    lift_plan: "B"                          # 默认方案 B：锁双臂关节，下肢起身承重
+
+    # 触觉闭环参数（掌心 + 三指协同检测，圆柱包握轻柔加压保护手指）
+    hook_fingers: ["PALM", "THUMB", "INDEX", "MIDDLE"]
+    squeeze_fingers: ["THUMB", "INDEX", "MIDDLE"]
+    squeeze_tip_factor: 0.35                # 圆柱包握顺向轻扣，不别劲
+    assist_fingers: []
+    assist_threshold_n: 0.8
+    assist_max_extra_rad: 0.08
+    assist_maintain: false
+    tactile_threshold_n: 0.8
+    tactile_stable_ticks: 16                # 100 Hz 下 160 ms 连续稳态
+    tactile_squeeze_interval_ticks: 6       # 100 Hz 下每 60 ms 尝试一次微加压
+    tactile_extra_steps: 25                 # 较小步数上限，严格防止手指力矩超限
+    tactile_step_rad: 0.008
+
+    # 分支规划与安全闸门：在 base_z = 0.86 m 策略稳定带下沿全链可达（< 5 mm / 1.1°）
+    branch_seeds: 16
+    squat_dz_m: -0.04                       # 相对 0.90 m 微蹲 4 cm -> 0.86 m（策略稳定带下沿）
+    reach_tol_pos_m: 0.010                  # 10 mm
+    reach_tol_rot_deg: 3.0                  # 3°
+    disturbance_tol_mm: 2.0
+    disturbance_tol_deg: 1.0

@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+*.pyo
+*.mp4
+*.avi
+*.log
+.DS_Store
+t800_grasp/outputs/*.mp4

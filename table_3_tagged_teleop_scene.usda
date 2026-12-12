@@ -1,0 +1,21 @@
+#usda 1.0
+(
+    defaultPrim = "World"
+    metersPerUnit = 1
+    subLayers = [
+        @./table_3_tagged_scene.usda@
+    ]
+    upAxis = "Z"
+)
+
+# Teleop overlay for the tagged table_3 scene (AprilTag tabletop stickers).
+# The table is a dynamic rigid body (10 kg total: 6 kg top + 4 x 1 kg legs;
+# mass/COM/inertia authored in table_3/table_3.usda), so the robot can push
+# and lift it. Set physics:kinematicEnabled = true here to pin it in place.
+over "World"
+{
+    over "Table2"
+    {
+        bool physics:kinematicEnabled = false
+    }
+}

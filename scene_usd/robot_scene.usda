@@ -1,0 +1,531 @@
+#usda 1.0
+(
+    defaultPrim = "World"
+    metersPerUnit = 1
+    subLayers = [
+        @./scene_base.usd@,
+        @./lighting/ceiling_spots.usda@
+    ]
+    upAxis = "Z"
+)
+
+over "World"
+{
+    # Standalone robot scene: ground, lighting and materials only.
+    # The tagged table_3 is referenced as /World/Table2 by table_3_tagged_scene.usda.
+    over "RobotMount"
+    {
+        double3 xformOp:translate = (-0.55, 0, 1.015)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        over "Robot" (
+            references = @./t800pro/serial_t800pro_contact_grasp.usda@
+        )
+        {
+            over "LINK_ANKLE_ROLL_L"
+            {
+                over "collisions"
+                {
+                    over "LINK_ANKLE_ROLL_L_geom_1"
+                    {
+                        over "Scene" (
+                            prepend apiSchemas = ["MaterialBindingAPI"]
+                        )
+                        {
+                            custom rel material:binding:physics = </World/PhysicsMaterials/RobotFoot>
+                        }
+                    }
+                }
+            }
+
+            over "LINK_ANKLE_ROLL_R"
+            {
+                over "collisions"
+                {
+                    over "LINK_ANKLE_ROLL_R_geom_1"
+                    {
+                        over "Scene" (
+                            prepend apiSchemas = ["MaterialBindingAPI"]
+                        )
+                        {
+                            custom rel material:binding:physics = </World/PhysicsMaterials/RobotFoot>
+                        }
+                    }
+                }
+            }
+
+            over "LINK_WRIST_ROLL_L"
+            {
+                over "carry_contact" (
+                    prepend apiSchemas = ["MaterialBindingAPI"]
+                )
+                {
+                    custom rel material:binding:physics = </World/PhysicsMaterials/HandRubber>
+                }
+            }
+
+            over "LINK_THUMB_BASE_L"
+            {
+                over "carry_contact" (
+                    prepend apiSchemas = ["MaterialBindingAPI"]
+                )
+                {
+                    custom rel material:binding:physics = </World/PhysicsMaterials/HandRubber>
+                }
+            }
+
+            over "LINK_THUMB_MID_L"
+            {
+                over "carry_contact" (
+                    prepend apiSchemas = ["MaterialBindingAPI"]
+                )
+                {
+                    custom rel material:binding:physics = </World/PhysicsMaterials/HandRubber>
+                }
+            }
+
+            over "LINK_THUMB_TIP_L"
+            {
+                over "carry_contact" (
+                    prepend apiSchemas = ["MaterialBindingAPI"]
+                )
+                {
+                    custom rel material:binding:physics = </World/PhysicsMaterials/HandRubber>
+                }
+            }
+
+            over "LINK_INDEX_BASE_L"
+            {
+                over "carry_contact" (
+                    prepend apiSchemas = ["MaterialBindingAPI"]
+                )
+                {
+                    custom rel material:binding:physics = </World/PhysicsMaterials/HandRubber>
+                }
+            }
+
+            over "LINK_INDEX_TIP_L"
+            {
+                over "carry_contact" (
+                    prepend apiSchemas = ["MaterialBindingAPI"]
+                )
+                {
+                    custom rel material:binding:physics = </World/PhysicsMaterials/HandRubber>
+                }
+            }
+
+            over "LINK_MIDDLE_BASE_L"
+            {
+                over "carry_contact" (
+                    prepend apiSchemas = ["MaterialBindingAPI"]
+                )
+                {
+                    custom rel material:binding:physics = </World/PhysicsMaterials/HandRubber>
+                }
+            }
+
+            over "LINK_MIDDLE_TIP_L"
+            {
+                over "carry_contact" (
+                    prepend apiSchemas = ["MaterialBindingAPI"]
+                )
+                {
+                    custom rel material:binding:physics = </World/PhysicsMaterials/HandRubber>
+                }
+            }
+
+            over "LINK_WRIST_ROLL_R"
+            {
+                over "carry_contact" (
+                    prepend apiSchemas = ["MaterialBindingAPI"]
+                )
+                {
+                    custom rel material:binding:physics = </World/PhysicsMaterials/HandRubber>
+                }
+            }
+
+            over "LINK_THUMB_BASE_R"
+            {
+                over "carry_contact" (
+                    prepend apiSchemas = ["MaterialBindingAPI"]
+                )
+                {
+                    custom rel material:binding:physics = </World/PhysicsMaterials/HandRubber>
+                }
+            }
+
+            over "LINK_THUMB_MID_R"
+            {
+                over "carry_contact" (
+                    prepend apiSchemas = ["MaterialBindingAPI"]
+                )
+                {
+                    custom rel material:binding:physics = </World/PhysicsMaterials/HandRubber>
+                }
+            }
+
+            over "LINK_THUMB_TIP_R"
+            {
+                over "carry_contact" (
+                    prepend apiSchemas = ["MaterialBindingAPI"]
+                )
+                {
+                    custom rel material:binding:physics = </World/PhysicsMaterials/HandRubber>
+                }
+            }
+
+            over "LINK_INDEX_BASE_R"
+            {
+                over "carry_contact" (
+                    prepend apiSchemas = ["MaterialBindingAPI"]
+                )
+                {
+                    custom rel material:binding:physics = </World/PhysicsMaterials/HandRubber>
+                }
+            }
+
+            over "LINK_INDEX_TIP_R"
+            {
+                over "carry_contact" (
+                    prepend apiSchemas = ["MaterialBindingAPI"]
+                )
+                {
+                    custom rel material:binding:physics = </World/PhysicsMaterials/HandRubber>
+                }
+            }
+
+            over "LINK_MIDDLE_BASE_R"
+            {
+                over "carry_contact" (
+                    prepend apiSchemas = ["MaterialBindingAPI"]
+                )
+                {
+                    custom rel material:binding:physics = </World/PhysicsMaterials/HandRubber>
+                }
+            }
+
+            over "LINK_MIDDLE_TIP_R"
+            {
+                over "carry_contact" (
+                    prepend apiSchemas = ["MaterialBindingAPI"]
+                )
+                {
+                    custom rel material:binding:physics = </World/PhysicsMaterials/HandRubber>
+                }
+            }
+        }
+    }
+
+    # Lighting lives entirely in the sublayered lighting/ceiling_spots.usda,
+    # which also switches off the base DomeLight / SunLight.
+
+    over "GroundPlane" (
+        prepend apiSchemas = ["MaterialBindingAPI"]
+    )
+    {
+        custom rel material:binding:physics = </World/PhysicsMaterials/Floor>
+        token visibility = "invisible"
+    }
+
+    def Scope "Looks"
+    {
+        def Material "GroundTerrazzo"
+        {
+            token outputs:surface.connect = </World/Looks/GroundTerrazzo/PreviewSurface.outputs:surface>
+
+            def Shader "PreviewSurface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor.connect = </World/Looks/GroundTerrazzo/UVTexture.outputs:rgb>
+                float inputs:metallic = 0
+                float inputs:roughness = 0.45
+                token outputs:surface
+            }
+
+            def Shader "UVTexture"
+            {
+                uniform token info:id = "UsdUVTexture"
+                float4 inputs:bias = (0, 0, 0, 0)
+                asset inputs:file = @./textures/floor_tile_70cm_3mm.png@
+                float4 inputs:scale = (1, 1, 1, 1)
+                token inputs:sourceColorSpace = "sRGB"
+                float2 inputs:st.connect = </World/Looks/GroundTerrazzo/UVReader.outputs:result>
+                token inputs:wrapS = "repeat"
+                token inputs:wrapT = "repeat"
+                float3 outputs:rgb
+            }
+
+            def Shader "UVReader"
+            {
+                uniform token info:id = "UsdPrimvarReader_float2"
+                token inputs:varname = "st"
+                float2 outputs:result
+            }
+        }
+
+        def Material "WallRed"
+        {
+            token outputs:surface.connect = </World/Looks/WallRed/PreviewSurface.outputs:surface>
+
+            def Shader "PreviewSurface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.25, 0.02, 0.025)
+                float inputs:metallic = 0
+                float inputs:roughness = 0.85
+                token outputs:surface
+            }
+        }
+
+        def Material "FeltCarpet"
+        {
+            token outputs:surface.connect = </World/Looks/FeltCarpet/PreviewSurface.outputs:surface>
+
+            def Shader "PreviewSurface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor.connect = </World/Looks/FeltCarpet/UVTexture.outputs:rgb>
+                float inputs:metallic = 0
+                float inputs:roughness = 0.92
+                token outputs:surface
+            }
+
+            def Shader "UVTexture"
+            {
+                uniform token info:id = "UsdUVTexture"
+                float4 inputs:bias = (0, 0, 0, 0)
+                asset inputs:file = @../ref_pictures/ground_1.jpg@
+                float4 inputs:scale = (1, 1, 1, 1)
+                token inputs:sourceColorSpace = "sRGB"
+                float2 inputs:st.connect = </World/Looks/FeltCarpet/UVReader.outputs:result>
+                token inputs:wrapS = "repeat"
+                token inputs:wrapT = "repeat"
+                float3 outputs:rgb
+            }
+
+            def Shader "UVReader"
+            {
+                uniform token info:id = "UsdPrimvarReader_float2"
+                token inputs:varname = "st"
+                float2 outputs:result
+            }
+        }
+
+        def Material "StageSide"
+        {
+            token outputs:surface.connect = </World/Looks/StageSide/PreviewSurface.outputs:surface>
+
+            def Shader "PreviewSurface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.055, 0.055, 0.06)
+                float inputs:metallic = 0
+                float inputs:roughness = 0.9
+                token outputs:surface
+            }
+        }
+    }
+
+    def Xform "Environment"
+    {
+        def Mesh "GroundMesh" (
+            prepend apiSchemas = ["MaterialBindingAPI"]
+        )
+        {
+            int[] faceVertexCounts = [4]
+            int[] faceVertexIndices = [0, 1, 2, 3]
+            rel material:binding = </World/Looks/GroundTerrazzo>
+            normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1)] (
+                interpolation = "vertex"
+            )
+            uniform token orientation = "rightHanded"
+            point3f[] points = [(-7.5, -7.5, 0), (7.5, -7.5, 0), (7.5, 7.5, 0), (-7.5, 7.5, 0)]
+            texCoord2f[] primvars:st = [(0, 0), (21.4286, 0), (21.4286, 21.4286), (0, 21.4286)] (
+                interpolation = "vertex"
+            )
+            uniform token subdivisionScheme = "none"
+        }
+
+        def Xform "Walls"
+        {
+            def Cube "EastWall" (
+                prepend apiSchemas = ["MaterialBindingAPI"]
+            )
+            {
+                rel material:binding = </World/Looks/WallRed>
+                double size = 1
+                double3 xformOp:scale = (0.1, 15, 4)
+                double3 xformOp:translate = (7.5, 0, 2)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+            }
+
+            def Cube "WestWall" (
+                prepend apiSchemas = ["MaterialBindingAPI"]
+            )
+            {
+                rel material:binding = </World/Looks/WallRed>
+                double size = 1
+                double3 xformOp:scale = (0.1, 15, 4)
+                double3 xformOp:translate = (-7.5, 0, 2)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+            }
+
+            def Cube "NorthWall" (
+                prepend apiSchemas = ["MaterialBindingAPI"]
+            )
+            {
+                rel material:binding = </World/Looks/WallRed>
+                double size = 1
+                double3 xformOp:scale = (15, 0.1, 4)
+                double3 xformOp:translate = (0, 7.5, 2)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+            }
+
+            def Cube "SouthWall" (
+                prepend apiSchemas = ["MaterialBindingAPI"]
+            )
+            {
+                rel material:binding = </World/Looks/WallRed>
+                double size = 1
+                double3 xformOp:scale = (15, 0.1, 4)
+                double3 xformOp:translate = (0, -7.5, 2)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+            }
+        }
+
+        def Xform "Stage"
+        {
+            def Cube "StageBody" (
+                prepend apiSchemas = ["MaterialBindingAPI", "PhysicsCollisionAPI"]
+            )
+            {
+                rel material:binding = </World/Looks/StageSide>
+                custom rel material:binding:physics = </World/PhysicsMaterials/StageCarpet>
+                double size = 1
+                token visibility = "invisible"
+                double3 xformOp:scale = (5, 5, 0.4)
+                double3 xformOp:translate = (4.95, -4.95, 0.2)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+            }
+
+            def Mesh "StageTop" (
+                prepend apiSchemas = ["MaterialBindingAPI"]
+            )
+            {
+                int[] faceVertexCounts = [4]
+                int[] faceVertexIndices = [0, 1, 2, 3]
+                rel material:binding = </World/Looks/FeltCarpet>
+                normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1)] (
+                    interpolation = "vertex"
+                )
+                uniform token orientation = "rightHanded"
+                point3f[] points = [(2.45, -7.45, 0.401), (7.45, -7.45, 0.401), (7.45, -2.45, 0.401), (2.45, -2.45, 0.401)]
+                texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (
+                    interpolation = "vertex"
+                )
+                uniform token subdivisionScheme = "none"
+            }
+
+            def Cube "StepBody" (
+                prepend apiSchemas = ["MaterialBindingAPI", "PhysicsCollisionAPI"]
+            )
+            {
+                rel material:binding = </World/Looks/StageSide>
+                custom rel material:binding:physics = </World/PhysicsMaterials/StageCarpet>
+                double size = 1
+                token visibility = "invisible"
+                double3 xformOp:scale = (0.35, 5, 0.2)
+                double3 xformOp:translate = (2.275, -4.95, 0.1)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+            }
+
+            def Mesh "StepTop" (
+                prepend apiSchemas = ["MaterialBindingAPI"]
+            )
+            {
+                int[] faceVertexCounts = [4]
+                int[] faceVertexIndices = [0, 1, 2, 3]
+                rel material:binding = </World/Looks/FeltCarpet>
+                normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1)] (
+                    interpolation = "vertex"
+                )
+                uniform token orientation = "rightHanded"
+                point3f[] points = [(2.1, -7.45, 0.201), (2.45, -7.45, 0.201), (2.45, -2.45, 0.201), (2.1, -2.45, 0.201)]
+                texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (
+                    interpolation = "vertex"
+                )
+                uniform token subdivisionScheme = "none"
+            }
+
+            def Mesh "StageShell" (
+                prepend apiSchemas = ["MaterialBindingAPI"]
+            )
+            {
+                uniform bool doubleSided = 1
+                int[] faceVertexCounts = [4, 4]
+                int[] faceVertexIndices = [0, 1, 2, 3, 4, 5, 6, 7]
+                rel material:binding = </World/Looks/FeltCarpet>
+                point3f[] points = [(2.45, -7.45, 0), (2.45, -2.45, 0), (2.45, -2.45, 0.4), (2.45, -7.45, 0.4), (2.45, -2.45, 0), (2.45, -2.45, 0.4), (7.45, -2.45, 0.4), (7.45, -2.45, 0)]
+                float2[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1), (0, 0), (1, 0), (1, 1), (0, 1)] (
+                    interpolation = "vertex"
+                )
+                uniform token subdivisionScheme = "none"
+            }
+
+            def Mesh "StepShell" (
+                prepend apiSchemas = ["MaterialBindingAPI"]
+            )
+            {
+                uniform bool doubleSided = 1
+                int[] faceVertexCounts = [4, 4]
+                int[] faceVertexIndices = [0, 1, 2, 3, 4, 5, 6, 7]
+                rel material:binding = </World/Looks/FeltCarpet>
+                point3f[] points = [(2.1, -7.45, 0), (2.1, -2.45, 0), (2.1, -2.45, 0.2), (2.1, -7.45, 0.2), (2.1, -2.45, 0), (2.1, -2.45, 0.2), (2.45, -2.45, 0.2), (2.45, -2.45, 0)]
+                float2[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1), (0, 0), (1, 0), (1, 1), (0, 1)] (
+                    interpolation = "vertex"
+                )
+                uniform token subdivisionScheme = "none"
+            }
+        }
+    }
+
+    def Scope "PhysicsMaterials"
+    {
+        def Material "Floor" (
+            prepend apiSchemas = ["PhysicsMaterialAPI"]
+        )
+        {
+            float physics:dynamicFriction = 0.7
+            float physics:restitution = 0
+            float physics:staticFriction = 0.8
+        }
+
+        def Material "StageCarpet" (
+            prepend apiSchemas = ["PhysicsMaterialAPI"]
+        )
+        {
+            float physics:dynamicFriction = 0.8
+            float physics:restitution = 0
+            float physics:staticFriction = 0.9
+        }
+
+        def Material "RobotFoot" (
+            prepend apiSchemas = ["PhysicsMaterialAPI"]
+        )
+        {
+            float physics:dynamicFriction = 0.8
+            float physics:restitution = 0
+            float physics:staticFriction = 0.9
+        }
+
+        def Material "HandRubber" (
+            prepend apiSchemas = ["PhysicsMaterialAPI"]
+        )
+        {
+            float physics:dynamicFriction = 0.9
+            float physics:restitution = 0
+            float physics:staticFriction = 1
+        }
+    }
+}
+

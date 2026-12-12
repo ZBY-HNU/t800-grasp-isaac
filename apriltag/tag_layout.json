@@ -1,0 +1,97 @@
+{
+  "dictionary": "DICT_APRILTAG_36h11",
+  "tag_size_m": 0.1,
+  "quiet_zone_m": 0.0125,
+  "patch_size_m": 0.125,
+  "table_size_m": [
+    1.2,
+    0.6
+  ],
+  "table_top_z_m": 0.8,
+  "min_side_px": 8.0,
+  "max_reprojection_px": 3.0,
+  "ambiguity_gap_px": 0.02,
+  "tags": [
+    {
+      "id": 10,
+      "face": "near",
+      "center_table_m": [
+        -0.45,
+        0.15,
+        0.8005
+      ],
+      "normal_table": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "up_table": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "size_m": 0.1
+    },
+    {
+      "id": 11,
+      "face": "near",
+      "center_table_m": [
+        -0.45,
+        -0.15,
+        0.8005
+      ],
+      "normal_table": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "up_table": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "size_m": 0.1
+    },
+    {
+      "id": 12,
+      "face": "far",
+      "center_table_m": [
+        0.45,
+        0.15,
+        0.8005
+      ],
+      "normal_table": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "up_table": [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      "size_m": 0.1
+    },
+    {
+      "id": 13,
+      "face": "far",
+      "center_table_m": [
+        0.45,
+        -0.15,
+        0.8005
+      ],
+      "normal_table": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "up_table": [
+        -1.0,
+        0.0,
+        0.0
+      ],
+      "size_m": 0.1
+    }
+  ],
+  "note": "Flat stickers on the tabletop, two near each end: x=+/-0.45 m (0.15 m in from the ends), y=+/-0.15 m, normals +z. Tag 'up' points away from its end so it reads upright for a camera standing at that end."
+}

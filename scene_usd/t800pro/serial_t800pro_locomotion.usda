@@ -1,0 +1,114 @@
+#usda 1.0
+(
+    defaultPrim = "t800pro"
+    subLayers = [@serial_t800pro.usd@]
+)
+
+# Walking-only overlay: SDK MuJoCo foot pads; original manipulation asset is untouched.
+over "t800pro"
+{
+    over "LINK_ANKLE_ROLL_L"
+    {
+        over "collisions" (active = false) {}
+        def Cube "walking_fore_foot" (prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI"])
+        {
+            double size = 2
+            double3 xformOp:translate = (0.1, 0.00166, -0.054)
+            quatf xformOp:orient = (1, 0, 0, 0)
+            double3 xformOp:scale = (0.057, 0.055, 0.01)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            bool physics:collisionEnabled = true
+            float physxCollision:contactOffset = 0.005
+            float physxCollision:restOffset = 0
+            token visibility = "invisible"
+        }
+        def Cube "walking_hind_foot" (prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI"])
+        {
+            double size = 2
+            double3 xformOp:translate = (-0.053, 0.00166, -0.054)
+            quatf xformOp:orient = (1, 0, 0, 0)
+            double3 xformOp:scale = (0.03, 0.05, 0.01)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            bool physics:collisionEnabled = true
+            float physxCollision:contactOffset = 0.005
+            float physxCollision:restOffset = 0
+            token visibility = "invisible"
+        }
+        def Cube "walking_foot_toe" (prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI"])
+        {
+            double size = 2
+            double3 xformOp:translate = (0.172, 0.00166, -0.021)
+            quatf xformOp:orient = (0.998, 0, -0.061, 0)
+            double3 xformOp:scale = (0.013, 0.06, 0.01)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            bool physics:collisionEnabled = true
+            float physxCollision:contactOffset = 0.005
+            float physxCollision:restOffset = 0
+            token visibility = "invisible"
+        }
+        def Cube "walking_foot_heel" (prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI"])
+        {
+            double size = 2
+            double3 xformOp:translate = (-0.092, 0.00166, -0.045)
+            quatf xformOp:orient = (0.956, 0, 0.292, 0)
+            double3 xformOp:scale = (0.018, 0.05, 0.01)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            bool physics:collisionEnabled = true
+            float physxCollision:contactOffset = 0.005
+            float physxCollision:restOffset = 0
+            token visibility = "invisible"
+        }
+    }
+    over "LINK_ANKLE_ROLL_R"
+    {
+        over "collisions" (active = false) {}
+        def Cube "walking_fore_foot" (prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI"])
+        {
+            double size = 2
+            double3 xformOp:translate = (0.1, -0.00166, -0.054)
+            quatf xformOp:orient = (1, 0, 0, 0)
+            double3 xformOp:scale = (0.057, 0.055, 0.01)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            bool physics:collisionEnabled = true
+            float physxCollision:contactOffset = 0.005
+            float physxCollision:restOffset = 0
+            token visibility = "invisible"
+        }
+        def Cube "walking_hind_foot" (prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI"])
+        {
+            double size = 2
+            double3 xformOp:translate = (-0.053, 0.00166, -0.054)
+            quatf xformOp:orient = (1, 0, 0, 0)
+            double3 xformOp:scale = (0.03, 0.05, 0.01)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            bool physics:collisionEnabled = true
+            float physxCollision:contactOffset = 0.005
+            float physxCollision:restOffset = 0
+            token visibility = "invisible"
+        }
+        def Cube "walking_foot_toe" (prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI"])
+        {
+            double size = 2
+            double3 xformOp:translate = (0.172, -0.00166, -0.021)
+            quatf xformOp:orient = (0.998, 0, -0.061, 0)
+            double3 xformOp:scale = (0.013, 0.06, 0.01)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            bool physics:collisionEnabled = true
+            float physxCollision:contactOffset = 0.005
+            float physxCollision:restOffset = 0
+            token visibility = "invisible"
+        }
+        def Cube "walking_foot_heel" (prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI"])
+        {
+            double size = 2
+            double3 xformOp:translate = (-0.092, 0.00166, -0.045)
+            quatf xformOp:orient = (0.956, 0, 0.292, 0)
+            double3 xformOp:scale = (0.018, 0.05, 0.01)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            bool physics:collisionEnabled = true
+            float physxCollision:contactOffset = 0.005
+            float physxCollision:restOffset = 0
+            token visibility = "invisible"
+        }
+    }
+}

@@ -1,0 +1,585 @@
+#usda 1.0
+(
+    defaultPrim = "t800pro"
+    subLayers = [
+        @serial_t800pro_contact_grasp.usda@
+    ]
+)
+
+over "t800pro"
+{
+    over "LINK_BASE" (
+        prepend apiSchemas = ["PhysicsFilteredPairsAPI"]
+    )
+    {
+        prepend rel physics:filteredPairs = [
+            </t800pro/LINK_HIP_PITCH_L>,
+            </t800pro/LINK_HIP_ROLL_L>,
+            </t800pro/LINK_HIP_PITCH_R>,
+            </t800pro/LINK_HIP_ROLL_R>,
+        ]
+
+        def Cube "body_contact" (
+            prepend apiSchemas = ["PhysicsCollisionAPI"]
+        )
+        {
+            bool physics:collisionEnabled = 1
+            double size = 2
+            token visibility = "invisible"
+            float3 xformOp:scale = (0.098428056, 0.09195345, 0.09399193)
+            double3 xformOp:translate = (-0.016640421003103256, 0, 0.020479023456573486)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+    }
+
+    over "LINK_WAIST_YAW" (
+        prepend apiSchemas = ["PhysicsFilteredPairsAPI"]
+    )
+    {
+        prepend rel physics:filteredPairs = [
+            </t800pro/LINK_SHOULDER_PITCH_L>,
+            </t800pro/LINK_SHOULDER_PITCH_R>,
+            </t800pro/LINK_HEAD_PITCH>,
+            </t800pro/LINK_HEAD_YAW>,
+        ]
+
+        def Cube "body_contact" (
+            prepend apiSchemas = ["PhysicsCollisionAPI"]
+        )
+        {
+            bool physics:collisionEnabled = 1
+            double size = 2
+            token visibility = "invisible"
+            float3 xformOp:scale = (0.12719052, 0.15883516, 0.20998298)
+            double3 xformOp:translate = (-0.005455248057842255, 0, 0.22443270671647042)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+    }
+
+    over "LINK_HIP_PITCH_L" (
+        prepend apiSchemas = ["PhysicsFilteredPairsAPI"]
+    )
+    {
+        prepend rel physics:filteredPairs = [
+            </t800pro/LINK_BASE>,
+            </t800pro/LINK_HIP_ROLL_L>,
+        ]
+
+        def Capsule "body_contact" (
+            prepend apiSchemas = ["PhysicsCollisionAPI"]
+        )
+        {
+            uniform token axis = "Z"
+            double height = 0.1228960197418928
+            bool physics:collisionEnabled = 1
+            double radius = 0.05905463341623545
+            token visibility = "invisible"
+            double3 xformOp:translate = (-0.005373869091272354, 0.04035813920199871, -0.052913062274456024)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+    }
+
+    over "LINK_HIP_ROLL_L" (
+        prepend apiSchemas = ["PhysicsFilteredPairsAPI"]
+    )
+    {
+        prepend rel physics:filteredPairs = [
+            </t800pro/LINK_BASE>,
+            </t800pro/LINK_HIP_PITCH_L>,
+        ]
+
+        def Capsule "body_contact" (
+            prepend apiSchemas = ["PhysicsCollisionAPI"]
+        )
+        {
+            uniform token axis = "X"
+            double height = 0.018882656842470175
+            bool physics:collisionEnabled = 1
+            double radius = 0.06366024613380432
+            token visibility = "invisible"
+            double3 xformOp:translate = (0.012007353827357292, -8.344650268554688e-7, -0.00816085934638977)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+    }
+
+    over "LINK_HIP_YAW_L" (
+        prepend apiSchemas = ["PhysicsFilteredPairsAPI"]
+    )
+    {
+        prepend rel physics:filteredPairs = </t800pro/LINK_KNEE_PITCH_L>
+
+        def Capsule "body_contact" (
+            prepend apiSchemas = ["PhysicsCollisionAPI"]
+        )
+        {
+            uniform token axis = "Z"
+            double height = 0.21955336097162217
+            bool physics:collisionEnabled = 1
+            double radius = 0.06831982992589473
+            token visibility = "invisible"
+            double3 xformOp:translate = (-0.011896204203367233, -0.000002559274435043335, -0.17859419441083446)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+    }
+
+    over "LINK_KNEE_PITCH_L" (
+        prepend apiSchemas = ["PhysicsFilteredPairsAPI"]
+    )
+    {
+        prepend rel physics:filteredPairs = [
+            </t800pro/LINK_HIP_YAW_L>,
+            </t800pro/LINK_ANKLE_PITCH_L>,
+        ]
+
+        def Capsule "body_contact" (
+            prepend apiSchemas = ["PhysicsCollisionAPI"]
+        )
+        {
+            uniform token axis = "Z"
+            double height = 0.4168496780097485
+            bool physics:collisionEnabled = 1
+            double radius = 0.0604368980973959
+            token visibility = "invisible"
+            double3 xformOp:translate = (-0.0028564073145389557, 0.000001821666955947876, -0.2012861706316471)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+    }
+
+    over "LINK_HIP_PITCH_R" (
+        prepend apiSchemas = ["PhysicsFilteredPairsAPI"]
+    )
+    {
+        prepend rel physics:filteredPairs = [
+            </t800pro/LINK_BASE>,
+            </t800pro/LINK_HIP_ROLL_R>,
+        ]
+
+        def Capsule "body_contact" (
+            prepend apiSchemas = ["PhysicsCollisionAPI"]
+        )
+        {
+            uniform token axis = "Z"
+            double height = 0.1228960197418928
+            bool physics:collisionEnabled = 1
+            double radius = 0.05905463341623545
+            token visibility = "invisible"
+            double3 xformOp:translate = (-0.005373869091272354, -0.04035813920199871, -0.052913062274456024)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+    }
+
+    over "LINK_HIP_ROLL_R" (
+        prepend apiSchemas = ["PhysicsFilteredPairsAPI"]
+    )
+    {
+        prepend rel physics:filteredPairs = [
+            </t800pro/LINK_BASE>,
+            </t800pro/LINK_HIP_PITCH_R>,
+        ]
+
+        def Capsule "body_contact" (
+            prepend apiSchemas = ["PhysicsCollisionAPI"]
+        )
+        {
+            uniform token axis = "X"
+            double height = 0.018882656842470175
+            bool physics:collisionEnabled = 1
+            double radius = 0.06366024613380432
+            token visibility = "invisible"
+            double3 xformOp:translate = (0.012007353827357292, 8.344650268554688e-7, -0.00816085934638977)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+    }
+
+    over "LINK_HIP_YAW_R" (
+        prepend apiSchemas = ["PhysicsFilteredPairsAPI"]
+    )
+    {
+        prepend rel physics:filteredPairs = </t800pro/LINK_KNEE_PITCH_R>
+
+        def Capsule "body_contact" (
+            prepend apiSchemas = ["PhysicsCollisionAPI"]
+        )
+        {
+            uniform token axis = "Z"
+            double height = 0.21955336097162217
+            bool physics:collisionEnabled = 1
+            double radius = 0.06831982992589473
+            token visibility = "invisible"
+            double3 xformOp:translate = (-0.011896204203367233, 0.000002559274435043335, -0.17859419441083446)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+    }
+
+    over "LINK_KNEE_PITCH_R" (
+        prepend apiSchemas = ["PhysicsFilteredPairsAPI"]
+    )
+    {
+        prepend rel physics:filteredPairs = [
+            </t800pro/LINK_HIP_YAW_R>,
+            </t800pro/LINK_ANKLE_PITCH_R>,
+        ]
+
+        def Capsule "body_contact" (
+            prepend apiSchemas = ["PhysicsCollisionAPI"]
+        )
+        {
+            uniform token axis = "Z"
+            double height = 0.4168496780097485
+            bool physics:collisionEnabled = 1
+            double radius = 0.0604368980973959
+            token visibility = "invisible"
+            double3 xformOp:translate = (-0.0028564073145389557, -0.000001821666955947876, -0.2012861706316471)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+    }
+
+    over "LINK_ANKLE_PITCH_L" (
+        prepend apiSchemas = ["PhysicsFilteredPairsAPI"]
+    )
+    {
+        prepend rel physics:filteredPairs = </t800pro/LINK_KNEE_PITCH_L>
+
+        def Cube "body_contact" (
+            prepend apiSchemas = ["PhysicsCollisionAPI"]
+        )
+        {
+            bool physics:collisionEnabled = 1
+            double size = 2
+            token visibility = "invisible"
+            float3 xformOp:scale = (0.03385446, 0.02232462, 0.034598075)
+            double3 xformOp:translate = (0.0000815708190202713, 0, -0.012550176121294498)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+    }
+
+    over "LINK_ANKLE_PITCH_R" (
+        prepend apiSchemas = ["PhysicsFilteredPairsAPI"]
+    )
+    {
+        prepend rel physics:filteredPairs = </t800pro/LINK_KNEE_PITCH_R>
+
+        def Cube "body_contact" (
+            prepend apiSchemas = ["PhysicsCollisionAPI"]
+        )
+        {
+            bool physics:collisionEnabled = 1
+            double size = 2
+            token visibility = "invisible"
+            float3 xformOp:scale = (0.03385446, 0.02232462, 0.034598075)
+            double3 xformOp:translate = (0.0000815708190202713, 0, -0.012550176121294498)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+    }
+
+    over "LINK_SHOULDER_PITCH_L" (
+        prepend apiSchemas = ["PhysicsFilteredPairsAPI"]
+    )
+    {
+        prepend rel physics:filteredPairs = [
+            </t800pro/LINK_WAIST_YAW>,
+            </t800pro/LINK_SHOULDER_ROLL_L>,
+        ]
+
+        def Cube "body_contact" (
+            prepend apiSchemas = ["PhysicsCollisionAPI"]
+        )
+        {
+            bool physics:collisionEnabled = 1
+            double size = 2
+            token visibility = "invisible"
+            float3 xformOp:scale = (0.061578937, 0.06215482, 0.06728863)
+            double3 xformOp:translate = (0, 0.05284537514671683, -0.0053540803492069244)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+    }
+
+    over "LINK_SHOULDER_ROLL_L" (
+        prepend apiSchemas = ["PhysicsFilteredPairsAPI"]
+    )
+    {
+        prepend rel physics:filteredPairs = [
+            </t800pro/LINK_SHOULDER_PITCH_L>,
+            </t800pro/LINK_SHOULDER_YAW_L>,
+        ]
+
+        def Capsule "body_contact" (
+            prepend apiSchemas = ["PhysicsCollisionAPI"]
+        )
+        {
+            uniform token axis = "Z"
+            double height = 0.043450742959976196
+            bool physics:collisionEnabled = 1
+            double radius = 0.04759008251130581
+            token visibility = "invisible"
+            double3 xformOp:translate = (4.4889748096466064e-7, 0.0008861087262630463, -0.01610836572945118)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+    }
+
+    over "LINK_SHOULDER_YAW_L" (
+        prepend apiSchemas = ["PhysicsFilteredPairsAPI"]
+    )
+    {
+        prepend rel physics:filteredPairs = [
+            </t800pro/LINK_SHOULDER_ROLL_L>,
+            </t800pro/LINK_ELBOW_PITCH_L>,
+        ]
+
+        def Capsule "body_contact" (
+            prepend apiSchemas = ["PhysicsCollisionAPI"]
+        )
+        {
+            uniform token axis = "Z"
+            double height = 0.11405266337096691
+            bool physics:collisionEnabled = 1
+            double radius = 0.04312897715717554
+            token visibility = "invisible"
+            double3 xformOp:translate = (-0.0012880004942417145, 0.0028889458626508713, -0.09743918478488922)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+    }
+
+    over "LINK_ELBOW_PITCH_L" (
+        prepend apiSchemas = ["PhysicsFilteredPairsAPI"]
+    )
+    {
+        prepend rel physics:filteredPairs = [
+            </t800pro/LINK_SHOULDER_YAW_L>,
+            </t800pro/LINK_ELBOW_YAW_L>,
+        ]
+
+        def Capsule "body_contact" (
+            prepend apiSchemas = ["PhysicsCollisionAPI"]
+        )
+        {
+            uniform token axis = "Z"
+            double height = 0.09724574945867061
+            bool physics:collisionEnabled = 1
+            double radius = 0.045814914442598824
+            token visibility = "invisible"
+            double3 xformOp:translate = (-0.0054140109568834305, 0.0022186357527971268, -0.04736490920186043)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+    }
+
+    over "LINK_ELBOW_YAW_L" (
+        prepend apiSchemas = ["PhysicsFilteredPairsAPI"]
+    )
+    {
+        prepend rel physics:filteredPairs = [
+            </t800pro/LINK_ELBOW_PITCH_L>,
+            </t800pro/LINK_WRIST_PITCH_L>,
+        ]
+
+        def Capsule "body_contact" (
+            prepend apiSchemas = ["PhysicsCollisionAPI"]
+        )
+        {
+            uniform token axis = "Z"
+            double height = 0.12841162290424107
+            bool physics:collisionEnabled = 1
+            double radius = 0.04159877859055996
+            token visibility = "invisible"
+            double3 xformOp:translate = (0.01304328627884388, 0.0003986060619354248, -0.09565600985661149)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+    }
+
+    over "LINK_WRIST_PITCH_L" (
+        prepend apiSchemas = ["PhysicsFilteredPairsAPI"]
+    )
+    {
+        prepend rel physics:filteredPairs = </t800pro/LINK_ELBOW_YAW_L>
+
+        def Cube "body_contact" (
+            prepend apiSchemas = ["PhysicsCollisionAPI"]
+        )
+        {
+            bool physics:collisionEnabled = 1
+            double size = 2
+            token visibility = "invisible"
+            float3 xformOp:scale = (0.012313174, 0.011610524, 0.014557962)
+            double3 xformOp:translate = (0.0035133035853505135, -0.005369036458432674, -0.0071999384090304375)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+    }
+
+    over "LINK_SHOULDER_PITCH_R" (
+        prepend apiSchemas = ["PhysicsFilteredPairsAPI"]
+    )
+    {
+        prepend rel physics:filteredPairs = [
+            </t800pro/LINK_WAIST_YAW>,
+            </t800pro/LINK_SHOULDER_ROLL_R>,
+        ]
+
+        def Cube "body_contact" (
+            prepend apiSchemas = ["PhysicsCollisionAPI"]
+        )
+        {
+            bool physics:collisionEnabled = 1
+            double size = 2
+            token visibility = "invisible"
+            float3 xformOp:scale = (0.061578937, 0.06215482, 0.06728863)
+            double3 xformOp:translate = (0, -0.05284537514671683, -0.0053540803492069244)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+    }
+
+    over "LINK_SHOULDER_ROLL_R" (
+        prepend apiSchemas = ["PhysicsFilteredPairsAPI"]
+    )
+    {
+        prepend rel physics:filteredPairs = [
+            </t800pro/LINK_SHOULDER_PITCH_R>,
+            </t800pro/LINK_SHOULDER_YAW_R>,
+        ]
+
+        def Capsule "body_contact" (
+            prepend apiSchemas = ["PhysicsCollisionAPI"]
+        )
+        {
+            uniform token axis = "Z"
+            double height = 0.043450742959976196
+            bool physics:collisionEnabled = 1
+            double radius = 0.04759008251130581
+            token visibility = "invisible"
+            double3 xformOp:translate = (4.4889748096466064e-7, -0.0008861087262630463, -0.01610836572945118)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+    }
+
+    over "LINK_SHOULDER_YAW_R" (
+        prepend apiSchemas = ["PhysicsFilteredPairsAPI"]
+    )
+    {
+        prepend rel physics:filteredPairs = [
+            </t800pro/LINK_SHOULDER_ROLL_R>,
+            </t800pro/LINK_ELBOW_PITCH_R>,
+        ]
+
+        def Capsule "body_contact" (
+            prepend apiSchemas = ["PhysicsCollisionAPI"]
+        )
+        {
+            uniform token axis = "Z"
+            double height = 0.11405266337096691
+            bool physics:collisionEnabled = 1
+            double radius = 0.04312897715717554
+            token visibility = "invisible"
+            double3 xformOp:translate = (-0.0012880004942417145, -0.0028889458626508713, -0.09743918478488922)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+    }
+
+    over "LINK_ELBOW_PITCH_R" (
+        prepend apiSchemas = ["PhysicsFilteredPairsAPI"]
+    )
+    {
+        prepend rel physics:filteredPairs = [
+            </t800pro/LINK_SHOULDER_YAW_R>,
+            </t800pro/LINK_ELBOW_YAW_R>,
+        ]
+
+        def Capsule "body_contact" (
+            prepend apiSchemas = ["PhysicsCollisionAPI"]
+        )
+        {
+            uniform token axis = "Z"
+            double height = 0.09724574945867061
+            bool physics:collisionEnabled = 1
+            double radius = 0.045814914442598824
+            token visibility = "invisible"
+            double3 xformOp:translate = (-0.0054140109568834305, -0.0022186357527971268, -0.04736490920186043)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+    }
+
+    over "LINK_ELBOW_YAW_R" (
+        prepend apiSchemas = ["PhysicsFilteredPairsAPI"]
+    )
+    {
+        prepend rel physics:filteredPairs = [
+            </t800pro/LINK_ELBOW_PITCH_R>,
+            </t800pro/LINK_WRIST_PITCH_R>,
+        ]
+
+        def Capsule "body_contact" (
+            prepend apiSchemas = ["PhysicsCollisionAPI"]
+        )
+        {
+            uniform token axis = "Z"
+            double height = 0.12841162290424107
+            bool physics:collisionEnabled = 1
+            double radius = 0.04159877859055996
+            token visibility = "invisible"
+            double3 xformOp:translate = (0.01304328627884388, -0.0003986060619354248, -0.09565600985661149)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+    }
+
+    over "LINK_WRIST_PITCH_R" (
+        prepend apiSchemas = ["PhysicsFilteredPairsAPI"]
+    )
+    {
+        prepend rel physics:filteredPairs = </t800pro/LINK_ELBOW_YAW_R>
+
+        def Cube "body_contact" (
+            prepend apiSchemas = ["PhysicsCollisionAPI"]
+        )
+        {
+            bool physics:collisionEnabled = 1
+            double size = 2
+            token visibility = "invisible"
+            float3 xformOp:scale = (0.012313174, 0.011610524, 0.014557962)
+            double3 xformOp:translate = (0.0035133035853505135, 0.005369036458432674, -0.0071999384090304375)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+    }
+
+    over "LINK_HEAD_PITCH" (
+        prepend apiSchemas = ["PhysicsFilteredPairsAPI"]
+    )
+    {
+        prepend rel physics:filteredPairs = [
+            </t800pro/LINK_WAIST_YAW>,
+            </t800pro/LINK_HEAD_YAW>,
+        ]
+
+        def Cube "body_contact" (
+            prepend apiSchemas = ["PhysicsCollisionAPI"]
+        )
+        {
+            bool physics:collisionEnabled = 1
+            double size = 2
+            token visibility = "invisible"
+            float3 xformOp:scale = (0.018714363, 0.030874966, 0.018750459)
+            double3 xformOp:translate = (-0.00005066022276878357, 0.0009999852627515793, -0.000012665055692195892)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+    }
+
+    over "LINK_HEAD_YAW" (
+        prepend apiSchemas = ["PhysicsFilteredPairsAPI"]
+    )
+    {
+        prepend rel physics:filteredPairs = [
+            </t800pro/LINK_WAIST_YAW>,
+            </t800pro/LINK_HEAD_PITCH>,
+        ]
+
+        def Cube "body_contact" (
+            prepend apiSchemas = ["PhysicsCollisionAPI"]
+        )
+        {
+            bool physics:collisionEnabled = 1
+            double size = 2
+            token visibility = "invisible"
+            float3 xformOp:scale = (0.09955909, 0.07791473, 0.1033067)
+            double3 xformOp:translate = (0.01612795889377594, 0, 0.0789745980873704)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+    }
+}
+

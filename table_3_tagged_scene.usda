@@ -1,0 +1,23 @@
+#usda 1.0
+(
+    defaultPrim = "World"
+    metersPerUnit = 1
+    subLayers = [
+        @./scene_usd/robot_scene.usda@
+    ]
+    upAxis = "Z"
+)
+
+# table_3 scene variant with the AprilTag tabletop stickers.
+# Table2 references the tagged asset (4 x tag36h11 patches, IDs 10-13, lying
+# flat on the tabletop) and sits 0.45 m in front of the robot.
+over "World"
+{
+    def Xform "Table2" (
+        prepend references = @./table_3_tagged.usda@
+    )
+    {
+        double3 xformOp:translate = (0.45, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+}

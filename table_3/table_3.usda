@@ -1,0 +1,206 @@
+#usda 1.0
+(
+    defaultPrim = "Table"
+    metersPerUnit = 1
+    upAxis = "Z"
+)
+
+# 1.20 m (X) x 0.60 m (Y) x 0.80 m high table, same top/materials/mass as
+# table_2. Legs changed to four vertical cylindrical legs at the four corners.
+# 2026-12-07: raised from 0.70 m to 0.80 m; added two 2 cm x 50 cm x 4 cm
+# crossbeams 3.5 cm in from each end, directly under the tabletop (finger lip).
+# The beams span only between the two leg centerlines (y = +/-0.25), so they do
+# not stick out beyond the legs in Y.
+# 2026-12-09: shortened from 1.50 m to 1.20 m; legs/beams moved to x = +/-0.55
+# (5 cm inset) and the inertia recomputed.
+# 2026-12-09 (2): aligned with table_3/scene.xml: legs are 5 cm diameter
+# (r = 0.025) at x = +/-0.55, y = +/-0.25; beams follow the leg centerlines.
+# Top: white plastic, 6 kg. Four aluminium cylinders, 5 cm diameter, 0.78 m
+# tall, 1 kg each. Total 10 kg.
+# The crossbeams and the two long frame beams are geometry-only in this pass:
+# their mass is not included in the explicit mass/COM/inertia below (the table
+# is kinematic in teleop). For dynamic training, decide beam mass and recompute
+# mass properties.
+def Xform "Table" (
+    prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+)
+{
+    point3f physics:centerOfMass = (0, 0, 0.63)
+    float3 physics:diagonalInertia = (0.8638, 2.3638, 2.3613)
+    float physics:mass = 10
+    bool physics:rigidBodyEnabled = true
+
+    def Scope "Looks"
+    {
+        def Material "WhitePlastic"
+        {
+            token outputs:surface.connect = </Table/Looks/WhitePlastic/PreviewSurface.outputs:surface>
+
+            def Shader "PreviewSurface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.92, 0.92, 0.90)
+                float inputs:metallic = 0
+                float inputs:roughness = 0.38
+                float inputs:specular = 0.4
+                token outputs:surface
+            }
+        }
+
+        def Material "Aluminum"
+        {
+            token outputs:surface.connect = </Table/Looks/Aluminum/PreviewSurface.outputs:surface>
+
+            def Shader "PreviewSurface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.78, 0.80, 0.82)
+                float inputs:metallic = 0.9
+                float inputs:roughness = 0.3
+                token outputs:surface
+            }
+        }
+
+        def Material "WhitePlasticPhysics" (
+            prepend apiSchemas = ["PhysicsMaterialAPI"]
+        )
+        {
+            float physics:dynamicFriction = 0.5
+            float physics:restitution = 0
+            float physics:staticFriction = 0.6
+        }
+
+        def Material "AluminumPhysics" (
+            prepend apiSchemas = ["PhysicsMaterialAPI"]
+        )
+        {
+            float physics:dynamicFriction = 0.4
+            float physics:restitution = 0
+            float physics:staticFriction = 0.5
+        }
+    }
+
+    def Cube "Tabletop" (
+        prepend apiSchemas = ["MaterialBindingAPI", "PhysicsCollisionAPI"]
+    )
+    {
+        double size = 1
+        rel material:binding = </Table/Looks/WhitePlastic>
+        custom rel material:binding:physics = </Table/Looks/WhitePlasticPhysics>
+        double3 xformOp:scale = (1.2, 0.6, 0.02)
+        double3 xformOp:translate = (0, 0, 0.79)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+
+    # Four corner cylinders, 5 cm diameter, 0.78 m tall.
+    # x = +/-0.55 aligns each leg centerline with the crossbeam centerline.
+    def Cylinder "LegNearLeft" (
+        prepend apiSchemas = ["MaterialBindingAPI", "PhysicsCollisionAPI"]
+    )
+    {
+        double height = 0.78
+        double radius = 0.025
+        uniform token axis = "Z"
+        rel material:binding = </Table/Looks/Aluminum>
+        custom rel material:binding:physics = </Table/Looks/AluminumPhysics>
+        double3 xformOp:translate = (-0.55, -0.25, 0.39)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Cylinder "LegNearRight" (
+        prepend apiSchemas = ["MaterialBindingAPI", "PhysicsCollisionAPI"]
+    )
+    {
+        double height = 0.78
+        double radius = 0.025
+        uniform token axis = "Z"
+        rel material:binding = </Table/Looks/Aluminum>
+        custom rel material:binding:physics = </Table/Looks/AluminumPhysics>
+        double3 xformOp:translate = (-0.55, 0.25, 0.39)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Cylinder "LegFarLeft" (
+        prepend apiSchemas = ["MaterialBindingAPI", "PhysicsCollisionAPI"]
+    )
+    {
+        double height = 0.78
+        double radius = 0.025
+        uniform token axis = "Z"
+        rel material:binding = </Table/Looks/Aluminum>
+        custom rel material:binding:physics = </Table/Looks/AluminumPhysics>
+        double3 xformOp:translate = (0.55, -0.25, 0.39)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Cylinder "LegFarRight" (
+        prepend apiSchemas = ["MaterialBindingAPI", "PhysicsCollisionAPI"]
+    )
+    {
+        double height = 0.78
+        double radius = 0.025
+        uniform token axis = "Z"
+        rel material:binding = </Table/Looks/Aluminum>
+        custom rel material:binding:physics = </Table/Looks/AluminumPhysics>
+        double3 xformOp:translate = (0.55, 0.25, 0.39)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    # Finger lips: 2 cm thick (X) x 50 cm wide (Y) x 4 cm high (Z), directly
+    # under the tabletop (top at z=0.78). Outer face is 3.5 cm in from each
+    # table end; the beam spans only between the two leg centerlines
+    # (y = +/-0.25), with no overhang beyond the legs. The 3.5 cm tabletop
+    # overhang gives the fingers something to hook under. Geometry-only for
+    # now: not included in the explicit mass/COM/inertia above.
+    def Cube "CrossBeamNear" (
+        prepend apiSchemas = ["MaterialBindingAPI", "PhysicsCollisionAPI"]
+    )
+    {
+        double size = 1
+        rel material:binding = </Table/Looks/Aluminum>
+        custom rel material:binding:physics = </Table/Looks/AluminumPhysics>
+        double3 xformOp:scale = (0.02, 0.50, 0.04)
+        double3 xformOp:translate = (-0.55, 0, 0.76)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+
+    def Cube "CrossBeamFar" (
+        prepend apiSchemas = ["MaterialBindingAPI", "PhysicsCollisionAPI"]
+    )
+    {
+        double size = 1
+        rel material:binding = </Table/Looks/Aluminum>
+        custom rel material:binding:physics = </Table/Looks/AluminumPhysics>
+        double3 xformOp:scale = (0.02, 0.50, 0.04)
+        double3 xformOp:translate = (0.55, 0, 0.76)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+
+    # Two long frame beams along X (from table_3/scene.xml frame_long_*):
+    # 1.10 m x 3 cm x 3 cm at y = +/-0.25. Top face at z = 0.78 (flush with the
+    # tabletop underside) so there is no vertical gap; the beam ends at the leg
+    # centerlines, i.e. embedded in the legs.
+    def Cube "FrameBeamFront" (
+        prepend apiSchemas = ["MaterialBindingAPI", "PhysicsCollisionAPI"]
+    )
+    {
+        double size = 1
+        rel material:binding = </Table/Looks/Aluminum>
+        custom rel material:binding:physics = </Table/Looks/AluminumPhysics>
+        double3 xformOp:scale = (1.10, 0.03, 0.03)
+        double3 xformOp:translate = (0, 0.25, 0.765)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+
+    def Cube "FrameBeamBack" (
+        prepend apiSchemas = ["MaterialBindingAPI", "PhysicsCollisionAPI"]
+    )
+    {
+        double size = 1
+        rel material:binding = </Table/Looks/Aluminum>
+        custom rel material:binding:physics = </Table/Looks/AluminumPhysics>
+        double3 xformOp:scale = (1.10, 0.03, 0.03)
+        double3 xformOp:translate = (0, -0.25, 0.765)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+}

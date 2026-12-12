@@ -1,0 +1,175 @@
+# ==============================================================================
+# T800 Pro 上肢抓取 —— 桌子几何、AprilTag 布局、相机内参与机器人基础几何配置
+# ==============================================================================
+# 设计原则：
+#   1. 本文件只存「原始量」，所有派生量（如桌板底面高度、横梁中心/底面、纵梁边界、
+#      近端面坐标等）全部由 `t800_grasp/core/config_loader.py` 动态计算，避免改一处漏一处。
+#   2. 凡标有【换桌子只需修改此处】的段落，换新桌子时只需修改对应原始量，核心代码无需改动。
+#
+# 坐标系约定（全包统一）：
+#   * 桌子坐标系：原点为 `/World/Table2` 刚体原点（地面投影中心），x 沿桌长（机器人站立一侧为 -x），
+#     y 沿桌宽（面向桌子时左手侧为 +y，右手侧为 -y），z 竖直向上。
+#   * 基座坐标系：机器人 `LINK_BASE`，x 朝前、y 朝左、z 朝上。
+#   * 腕部坐标系：`LINK_WRIST_ROLL_L` 中手指指向 -z、食指→中指张开方向为 +x、掌心法向朝 -y。
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# 【换桌子只需修改此处】场景与默认站位参数
+# ------------------------------------------------------------------------------
+scene:
+  # 同事最新交接包推荐场景（桌面贴 4 个 36h11 标签，桌子为 10 kg 动态刚体）
+  usd_path: "table_3_tagged_teleop_scene.usda"
+  robot_prim: "/World/RobotMount/Robot"
+  robot_mount_prim: "/World/RobotMount"
+  table_prim: "/World/Table2"
+  # 桌子在 Isaac 场景中的默认世界坐标（m）与绕 Z 偏航角（rad）
+  # 注意：table_3_tagged_scene.usda 中 Table2 默认 translate = (0.45, 0, 0)，近端面在 x = -0.15
+  table_world_xyz_m: [0.45, 0.0, 0.0]
+  table_world_yaw_rad: 0.0
+  # 机器人默认基座站位（m）：
+  #   - 同事脚本默认 base_x = -0.55（离近端面间隙 0.40 m，偏远，上肢够不到）；
+  #   - 推荐抓取站位为「离桌近端面约 0.20 m」，即 Table2 在 0.45 时 base_x = -0.35（相对桌心 -0.80 m），
+  #     可同时兼顾 crossbeam 与 corner（base_z = 0.90 m 稳定带）双模式可达性。
+  #   - 运行时可通过 --base-x / --base-y / --squat-height 覆盖。
+  base_default_xyz_m: [-0.35, 0.0, 0.90]
+  # 头部俯仰角 J41（rad）：0.36859 rad（约 21.1°），来自真机标定，保证俯视看到桌面标签
+  head_pitch_rad: 0.36859
+  head_yaw_rad: 0.0
+
+# ------------------------------------------------------------------------------
+# 【换桌子只需修改此处】桌子几何与质量（严格对齐 table_3/table_3.usda）
+# ------------------------------------------------------------------------------
+table:
+  # 桌板半尺寸 [半长 x, 半宽 y, 半厚 z]（m）：1.20 m × 0.60 m × 0.02 m
+  # 派生量：桌板底面 z = top_z_m - 2 * half_xyz_m[2] = 0.78 m
+  half_xyz_m: [0.60, 0.30, 0.01]
+  # 桌板顶面世界高度（m）
+  top_z_m: 0.80
+  # 质量属性（kg / kg·m^2）：桌面 6 kg + 4 条腿各 1 kg = 10 kg（横梁/纵梁当前无质量）
+  top_mass_kg: 6.0
+  leg_mass_kg: 1.0
+  com_xyz_m: [0.0, 0.0, 0.63]
+  diagonal_inertia: [0.8638, 2.3638, 2.3613]
+  # 物理摩擦系数（仅作参考/记录，实际物理以 USD 资产为准）
+  friction_top_static: 0.6
+  friction_top_dynamic: 0.5
+  friction_metal_static: 0.5
+  friction_metal_dynamic: 0.4
+
+  # 四根桌腿（圆柱，位于 ±leg_x, ±leg_y）
+  # 派生量：leg_x = half_xyz_m[0] - inset_x_m = 0.55 m
+  leg:
+    radius_m: 0.025
+    inset_x_m: 0.05
+    y_m: 0.25
+    height_m: 0.78
+
+  # 两根端面横梁 CrossBeamNear / CrossBeamFar（紧贴桌板底面，跨两腿中心线之间）
+  # 原始尺寸：0.02 m (X) × 0.50 m (Y) × 0.04 m (Z)
+  # 派生量：center_x = ±0.55 m → CrossBeamNear x ∈ [-0.56, -0.54]
+  #         center_z = 0.76 m → z ∈ [0.74, 0.78]，底面 z = 0.74 m
+  crossbeam:
+    half_xyz_m: [0.01, 0.25, 0.02]
+    inset_x_m: 0.05
+
+  # 两根新增纵梁 FrameBeamFront / FrameBeamBack（沿 X 方向，连接近端腿与远端腿）
+  # 原始尺寸：1.10 m (X) × 0.03 m (Y) × 0.03 m (Z)，顶面与桌板底面齐平（z = 0.78）
+  # 派生量：y ∈ ±[0.235, 0.265]，z ∈ [0.75, 0.78]，x ∈ [-0.55, 0.55]
+  # 注意：这是 Isaac 新版 table_3 相比 MuJoCo 旧版新增的结构，corner/edge 模式必须避让！
+  frame_beam:
+    half_xyz_m: [0.55, 0.015, 0.015]
+    y_m: 0.25
+
+# ------------------------------------------------------------------------------
+# 【换桌子只需修改此处】AprilTag 布局（严格对齐 apriltag/tag_layout.json）
+# ------------------------------------------------------------------------------
+apriltag:
+  dictionary: "DICT_APRILTAG_36h11"
+  tag_size_m: 0.10
+  quiet_zone_m: 0.0125
+  patch_size_m: 0.125
+  plane_z_m: 0.8005
+  min_tags_for_pnp: 2
+  max_reprojection_px: 3.0
+  # 四个标签在桌子坐标系下的 3D 中心、法向与朝上向量（up 指向桌心方向）
+  tags:
+    10:
+      face: "near"
+      center_table_m: [-0.45, 0.15, 0.8005]
+      normal_table: [0.0, 0.0, 1.0]
+      up_table: [1.0, 0.0, 0.0]
+    11:
+      face: "near"
+      center_table_m: [-0.45, -0.15, 0.8005]
+      normal_table: [0.0, 0.0, 1.0]
+      up_table: [1.0, 0.0, 0.0]
+    12:
+      face: "far"
+      center_table_m: [0.45, 0.15, 0.8005]
+      normal_table: [0.0, 0.0, 1.0]
+      up_table: [-1.0, 0.0, 0.0]
+    13:
+      face: "far"
+      center_table_m: [0.45, -0.15, 0.8005]
+      normal_table: [0.0, 0.0, 1.0]
+      up_table: [-1.0, 0.0, 0.0]
+
+# ------------------------------------------------------------------------------
+# 头部相机内参与畸变（Odin2 左目 RGB 出厂鱼眼标定，640×544）
+# ------------------------------------------------------------------------------
+camera:
+  resolution: [640, 544]
+  fx: 234.50455681371756
+  fy: 234.50455681371756
+  cx: 322.970387
+  cy: 258.2733335
+  # OpenCV fisheye 4 阶畸变系数 [k1, k2, k3, k4]
+  distortion_k: [-0.0934636, 0.2694820, 0.1928641, -0.1008790]
+  # Isaac 仿真中若直接使用针孔相机，可置 is_fisheye: false 跳过鱼眼去畸变
+  # 【RTX 服务器实跑标定项】确认 Isaac 头部相机是否输出鱼眼畸变图
+  is_fisheye: true
+  # 头部相机在 USD 中的常见 Prim 路径候选（按顺序自动查找）
+  usd_camera_candidates:
+    - "/World/RobotMount/Robot/LINK_HEAD_YAW/LINK_O2S_LEFT_RGB/Camera"
+    - "/World/RobotMount/Robot/LINK_O2S_LEFT_RGB/Camera"
+    - "/World/RobotMount/Robot/LINK_HEAD_YAW/head_cam"
+    - "/World/RobotMount/Robot/LINK_HEAD_YAW/Camera"
+
+# ------------------------------------------------------------------------------
+# 机器人手部几何（来自 t800pro_43dof/urdf/serial_t800pro.urdf，换灵巧手时才改）
+# ------------------------------------------------------------------------------
+hand_geometry:
+  # 腕系（LINK_WRIST_ROLL_L）下各关键点坐标（m）
+  index_base_wrist_m: [0.037772, -0.0033483, -0.091423]
+  index_proximal_m: [0.0086389, 0.0002395, -0.039055]
+  middle_base_wrist_m: [0.0036017, -0.0028067, -0.098979]
+  # 掌心/虎口有效托举中心在腕系下的近似坐标（m），用于 corner 托抱模式反推手腕位姿
+  # 【RTX 服务器实跑标定项】上机后可根据 carry_contact 凸包实测微调 ±5 mm
+  palm_support_wrist_m: [0.020, -0.014, -0.058]
+  # 等效碰撞半径（m）：
+  #   - finger_radius_m：手指近节半径；
+  #   - finger_tip_radius_m：远节等效半径（MuJoCo 胶囊为 0.016 m）
+  # 【RTX 服务器实跑标定项】Isaac 使用 carry_contact 凸包 + contactOffset=0.001，首次实跑后按穿模量微调
+  finger_radius_m: 0.011
+  finger_tip_radius_m: 0.016
+  # 手掌有效厚度半值（m），用于 corner 模式计算掌面与桌角底面的预留间隙
+  palm_half_thickness_m: 0.015
+
+# ------------------------------------------------------------------------------
+# 仿真频率与通用安全限值
+# ------------------------------------------------------------------------------
+sim:
+  physics_hz: 200
+  control_hz: 100
+  # URDF 物理力矩上限（用于防断指安全审计）
+  finger_torque_limit_nm: 1.1
+  wrist_torque_limit_nm: 5.0
+  # 下肢安全高度约束（来自同事 README §7：>=0.86 m 稳定，0.78~0.80 m 约 10 s 失稳）
+  min_safe_base_z_m: 0.86
+  default_base_z_m: 0.90
+  max_base_z_m: 1.01
+  # 站稳判定参数
+  base_z_reached_tol_m: 0.008
+  base_stable_ticks: 25          # 100 Hz 下连续 0.25 s 站稳才允许伸手
+  base_fall_z_m: 0.65
+  base_fall_upright_min: 0.5     # cos(60°) = 0.5
