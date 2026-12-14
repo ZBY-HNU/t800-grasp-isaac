@@ -209,15 +209,25 @@ class TableDetector:
 
         self._detector = None  # 延迟初始化 OpenCV 检测器（便于无 cv2 环境离线测试）
 
+    def set_intrinsics(self, K: np.ndarray) -> None:
+        """动态更新相机内参矩阵（如从 Isaac Sim Camera.get_intrinsics_matrix() 实时读取）。"""
+        K_arr = np.asarray(K, dtype=np.float64).reshape(3, 3)
+        self.K = K_arr.copy()
+
     def _ensure_cv2_detector(self):
         if self._detector is not None:
             return self._detector
         import cv2
         dictionary = cv2.aruco.getPredefinedDictionary(getattr(cv2.aruco, self.dict_name))
         params = cv2.aruco.DetectorParameters()
-        params.cornerRefinementMethod = cv2.aruco.CORNER_REFINE_SUBPIX
+        params.cornerRefinementMethod = getattr(
+            cv2.aruco, "CORNER_REFINE_APRILTAG", cv2.aruco.CORNER_REFINE_SUBPIX
+        )
         params.cornerRefinementWinSize = 5
-        params.minMarkerPerimeterRate = 0.01
+        params.minMarkerPerimeterRate = 0.004
+        params.adaptiveThreshWinSizeMin = 3
+        params.adaptiveThreshWinSizeMax = 23
+        params.adaptiveThreshWinSizeStep = 4
         self._detector = cv2.aruco.ArucoDetector(dictionary, params)
         return self._detector
 

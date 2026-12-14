@@ -40,10 +40,16 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="T800 Pro 双臂视觉抓取主入口（crossbeam / table_leg）")
     parser.add_argument("--mode", choices=("crossbeam", "table_leg"), default="table_leg",
                         help="抓取构型：crossbeam（扣横梁）或 table_leg（虎口包握近端桌腿）")
+    parser.add_argument("--backend", choices=("isaac", "engineai_ros2"), default="isaac",
+                        help="运行后端：isaac（Isaac Sim 仿真）或 engineai_ros2（众擎官方 ROS 2 JointCommand 真机接口）")
     parser.add_argument("--leg-mode", choices=("ik", "policy"), default="ik",
                         help="下肢模式：ik（纯上身调试）或 policy（联动 model_5741.pt）")
-    parser.add_argument("--squat-height", type=float, default=0.90,
-                        help="初始目标基座高度（m，默认 0.90，稳定带 ≥ 0.86）")
+    parser.add_argument("--squat-height", type=float, default=None,
+                        help="禁止正式验收使用：若手动指定将标记为作弊并判 False")
+    parser.add_argument("--init-stand-z", type=float, default=None,
+                        help="初始站立骨盆高度（m，默认读取 table_params.yaml 锁定最佳站高 0.68 m，可手动指定 0.95/1.00 等测试收敛）")
+    parser.add_argument("--verify-frames-dir", default=str(PKG_ROOT / "outputs" / "verify_frames"),
+                        help="5 张核查截图输出目录")
     parser.add_argument("--base-x", type=float, default=None, help="覆盖初始基座 X（m）")
     parser.add_argument("--base-y", type=float, default=None, help="覆盖初始基座 Y（m）")
     parser.add_argument("--lift-plan", choices=("A", "B"), default=None,
@@ -74,17 +80,21 @@ def main() -> None:
         float(args.base_y) if args.base_y is not None else float(default_xyz[1]),
     )
 
-    # 延迟导入 Isaac 适配层，保持本文件静态检查时不强绑定 isaacsim
-    from .adapters.isaac_env import IsaacGraspEnv
-
-    env = IsaacGraspEnv(
-        table_cfg=table_cfg,
-        urdf=urdf,
-        leg_mode=args.leg_mode,
-        base_xy=base_xy,
-        squat_height=args.squat_height,
-        headless=args.headless,
-    )
+    init_z = float(args.squat_height) if args.squat_height is not None else (float(args.init_stand_z) if args.init_stand_z is not None else float(default_xyz[2]))
+    if args.backend == "engineai_ros2":
+        from .adapters.engineai_ros2_env import EngineAIRos2Env
+        env = EngineAIRos2Env(table_cfg=table_cfg, urdf=urdf, fixed_lower_z=init_z)
+    else:
+        # 延迟导入 Isaac 适配层，保持本文件静态检查时不强绑定 isaacsim
+        from .adapters.isaac_env import IsaacGraspEnv
+        env = IsaacGraspEnv(
+            table_cfg=table_cfg,
+            urdf=urdf,
+            leg_mode=args.leg_mode,
+            base_xy=base_xy,
+            squat_height=init_z,
+            headless=args.headless,
+        )
     try:
         fsm_cfg = FSMConfig(
             mode=args.mode,
@@ -93,6 +103,8 @@ def main() -> None:
             speed=args.speed,
             use_gt_table_pose=args.use_gt_pose,
             output_dir=Path(args.output_dir),
+            verify_frames_dir=Path(args.verify_frames_dir) if args.verify_frames_dir else None,
+            used_manual_squat_height=(args.squat_height is not None),
         )
         fsm = GraspFSM(
             env=env,
@@ -116,6 +128,14 @@ def main() -> None:
               f"drift={s['hold_audit']['table_drift_mm']:.2f}mm slipped={s['hold_audit']['slipped']}")
         print(f"[RESULT] metrics saved to: {result['metrics_path']}")
         print("=" * 72)
+        if not args.headless:
+            print("[INFO] 实验结束，GUI 画面保持常驻（可自由旋转视角/查看关节，手动关闭窗口或按 Ctrl+C 退出）...", flush=True)
+            while env.app.is_running():
+                env.world.render()
+    except Exception:
+        import traceback
+        traceback.print_exc()
+        raise
     finally:
         env.close()
 

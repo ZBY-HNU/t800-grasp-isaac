@@ -85,11 +85,10 @@ class IsaacGraspEnv:
 
         # 1) 启动 Isaac Sim SimulationApp
         from isaacsim import SimulationApp
-        self.app = SimulationApp({
-            "headless": self.headless,
-            "multi_gpu": False,
-            "experience": experience_kit,
-        })
+        app_cfg = {"headless": self.headless, "multi_gpu": False}
+        if not self.headless and experience_kit and Path(experience_kit).exists():
+            app_cfg["experience"] = experience_kit
+        self.app = SimulationApp(app_cfg)
 
         import omni.usd
         from isaacsim.core.api import World
@@ -105,6 +104,13 @@ class IsaacGraspEnv:
             self.app.update()
         self.app.update()
         self.stage = omni.usd.get_context().get_stage()
+        try:
+            import carb.settings
+            _s = carb.settings.get_settings()
+            _s.set("/rtx/post/aa/op", 0)
+            _s.set("/rtx/post/dlss/execMode", 3)
+        except Exception:  # noqa: BLE001
+            pass
 
         # 2) 设置初始站位与底座动力学模式
         mount = self.stage.GetPrimAtPath(scene_cfg["robot_mount_prim"])
@@ -112,11 +118,18 @@ class IsaacGraspEnv:
         mount.GetAttribute("xformOp:translate").Set(Gf.Vec3d(init_xy[0], init_xy[1], spawn_z))
 
         link_base = self.stage.GetPrimAtPath(f"{self.robot_prim}/LINK_BASE")
-        if self.leg_mode == "policy":
-            if link_base.GetAttribute("physics:kinematicEnabled"):
-                link_base.GetAttribute("physics:kinematicEnabled").Set(False)
-        else:
-            link_base.GetAttribute("physics:kinematicEnabled").Set(True)
+        # PhysX 严禁在带 ArticulationRootAPI 的刚体上启用 kinematicEnabled=True；
+        # ik 模式改用 UsdPhysics.FixedJoint 将 LINK_BASE 锚定到世界系，彻底杜绝腿乱飞同时保留上肢真实物理碰撞与力矩！
+        if link_base.GetAttribute("physics:kinematicEnabled"):
+            link_base.GetAttribute("physics:kinematicEnabled").Set(False)
+        if self.leg_mode == "ik":
+            from pxr import UsdPhysics
+            joint = UsdPhysics.FixedJoint.Define(self.stage, "/World/BaseFixedJoint")
+            joint.CreateBody1Rel().SetTargets([link_base.GetPath()])
+            joint.CreateLocalPos0Attr().Set(Gf.Vec3f(float(init_xy[0]), float(init_xy[1]), float(init_z)))
+            joint.CreateLocalRot0Attr().Set(Gf.Quatf(1.0, 0.0, 0.0, 0.0))
+            joint.CreateLocalPos1Attr().Set(Gf.Vec3f(0.0, 0.0, 0.0))
+            joint.CreateLocalRot1Attr().Set(Gf.Quatf(1.0, 0.0, 0.0, 0.0))
 
         # 3) 配置上肢遥操作增益（按度标定，遵循 README §5.2，不乘 pi/180）
         ws = str(WORKSPACE_ROOT)
@@ -126,6 +139,32 @@ class IsaacGraspEnv:
         import keyboard_grasp_teleop as teleop_mod
         self.teleop_mod = teleop_mod
         teleop_mod.configure_gains(self.stage)
+        # 调柔手腕与手指 PD 并显式核对/锁定 DriveAPI maxForce（1.1 / 5.0 N·m），零修改同事原始脚本
+        from pxr import UsdPhysics as _UsdPhysics
+        finger_max_f = float(sim_cfg.get("finger_torque_limit_nm", 1.1))
+        wrist_max_f = float(sim_cfg.get("wrist_torque_limit_nm", 5.0))
+        finger_drv_max = min(finger_max_f, 0.95)
+        wrist_drv_max = min(wrist_max_f, 4.50)
+        for _jn in ARM_L[:5] + ARM_R[:5]:
+            _drv = teleop_mod.make_drive(self.stage, _jn)
+            _drv.GetStiffnessAttr().Set(200.0)
+            _drv.GetDampingAttr().Set(8.0)
+        for _jn in HAND_L + HAND_R:
+            _drv = teleop_mod.make_drive(self.stage, _jn)
+            _drv.GetStiffnessAttr().Set(0.5)
+            _drv.GetDampingAttr().Set(0.12)
+            _drv.GetMaxForceAttr().Set(finger_drv_max)
+        for _jn in WRIST_JOINTS:
+            _drv = teleop_mod.make_drive(self.stage, _jn)
+            _drv.GetStiffnessAttr().Set(3.5)
+            _drv.GetDampingAttr().Set(0.50)
+            _drv.GetMaxForceAttr().Set(wrist_drv_max)
+        print(
+            f"[INFO] 已配置上肢柔顺 PD 与 DriveAPI.maxForce: "
+            f"arm(kp=200, kd=8), finger(kp=0.5, kd=0.12, maxForce={finger_drv_max:.2f}/{finger_max_f:.1f} N·m), "
+            f"wrist(kp=3.5, kd=0.50, maxForce={wrist_drv_max:.2f}/{wrist_max_f:.1f} N·m)",
+            flush=True,
+        )
         # 必须在 world.reset() 之前设置 12 个腿关节的 USD 驱动增益（与同事脚本 L270-275 一致），
         # 否则 PhysX 会缓存过小的默认刚度导致腿关节乱晃！
         for name in teleop_mod.LEG_JOINTS:
@@ -139,15 +178,49 @@ class IsaacGraspEnv:
         # ik 模式下在 world.reset() 前也先写入初始 IK 腿部目标角
         if self.leg_mode == "ik":
             heights, joint_table = leg_mod.load_ik_table(leg_mod.IK_TABLE)
-            q_init = leg_mod.ik_ref(heights, joint_table, init_z)
+            z_lo = float(heights[0])
+            q_init = leg_mod.ik_ref(heights, joint_table, max(init_z, z_lo)).copy()
+            if init_z < z_lo:
+                q_68 = q_init.copy()
+                q_68[0] = q_68[1] = math.radians(-55.0)
+                q_68[2] = math.radians(-8.0)
+                q_68[3] = math.radians(8.0)
+                q_68[4] = q_68[5] = 0.0
+                q_68[6] = q_68[7] = math.radians(110.0)
+                q_68[8] = q_68[9] = math.radians(-39.0)
+                alpha = float(np.clip((z_lo - init_z) / max(1e-6, z_lo - 0.68), 0.0, 1.15))
+                q_init = q_init + alpha * (q_68 - q_init)
+            self._ik_q_init = q_init.copy()
             for i, name in enumerate(leg_mod.LEG_ORDER):
-                teleop_mod.set_target(self.stage, name, float(np.degrees(q_init[i])))
+                deg_val = float(np.degrees(q_init[i]))
+                teleop_mod.set_target(self.stage, name, deg_val)
+                _jp = self.stage.GetPrimAtPath(f"{self.robot_prim}/joints/{name}")
+                if _jp.IsValid():
+                    _attr = _jp.GetAttribute("state:angular:physics:position")
+                    if _attr.IsValid():
+                        _attr.Set(deg_val)
+                    _vattr = _jp.GetAttribute("state:angular:physics:velocity")
+                    if _vattr.IsValid():
+                        _vattr.Set(0.0)
         self.limits_deg = teleop_mod.load_limits()
 
-        # 头部默认俯仰角（看向桌面 AprilTag）与躯干归零
+        # 头部默认俯仰角（看向桌面 AprilTag）与躯干归零；
+        # 双臂落地时微微收在身侧（肩微后收 +10°、肘微屈 -25°），防止站稳/下蹲阶段误碰桌沿把桌子推远！
         teleop_mod.set_target(self.stage, "J12_TORSO_YAW", 0.0)
-        teleop_mod.set_target(self.stage, "J41_HEAD_PITCH", math.degrees(float(scene_cfg["head_pitch_rad"])))
-        teleop_mod.set_target(self.stage, "J42_HEAD_YAW", math.degrees(float(scene_cfg["head_yaw_rad"])))
+        self._head_pitch_rad = float(scene_cfg["head_pitch_rad"])
+        self._head_yaw_rad = float(scene_cfg["head_yaw_rad"])
+        for _hj in ("J41_HEAD_PITCH", "J42_HEAD_YAW"):
+            _hdrv = teleop_mod.make_drive(self.stage, _hj)
+            _hdrv.GetStiffnessAttr().Set(200.0)
+            _hdrv.GetDampingAttr().Set(5.0)
+            _hdrv.GetMaxForceAttr().Set(50.0)
+        teleop_mod.set_target(self.stage, "J41_HEAD_PITCH", math.degrees(self._head_pitch_rad))
+        teleop_mod.set_target(self.stage, "J42_HEAD_YAW", math.degrees(self._head_yaw_rad))
+        for jn, deg in (
+            ("J13_SHOULDER_PITCH_L", 10.0), ("J27_SHOULDER_PITCH_R", 10.0),
+            ("J16_ELBOW_PITCH_L", -25.0), ("J30_ELBOW_PITCH_R", -25.0),
+        ):
+            teleop_mod.set_target(self.stage, jn, deg)
 
         # 4) 初始化 World（200 Hz 物理 / 100 Hz 渲染与控制）
         physics_dt = 1.0 / float(sim_cfg["physics_hz"])
@@ -157,13 +230,20 @@ class IsaacGraspEnv:
         self.world.reset()
         self.world.step(render=False)
 
-        # 5) 动态底座下初始化 SingleArticulation（用于策略观测与关节力矩读取）
-        self.art = None
-        self._dof_map: dict[str, int] = {}
-        if self.leg_mode == "policy":
-            self.art = SingleArticulation(self.robot_prim, reset_xform_properties=False)
-            self.art.initialize()
-            self._dof_map = {n: i for i, n in enumerate(self.art.dof_names)}
+        # 5) 初始化 SingleArticulation（policy 与 ik 模式均开启，用于位姿与真实关节力矩读取）
+        self.art = SingleArticulation(self.robot_prim, reset_xform_properties=False)
+        self.art.initialize()
+        self._dof_map: dict[str, int] = {n: i for i, n in enumerate(self.art.dof_names)}
+        if "J41_HEAD_PITCH" in self._dof_map:
+            self.art.set_joint_positions(
+                np.array([self._head_pitch_rad], dtype=np.float32),
+                joint_indices=[self._dof_map["J41_HEAD_PITCH"]],
+            )
+        if self.leg_mode == "ik" and hasattr(self, "_ik_q_init"):
+            _leg_idx = [self._dof_map[n] for n in leg_mod.LEG_ORDER if n in self._dof_map]
+            _leg_pos = np.array([self._ik_q_init[i] for i, n in enumerate(leg_mod.LEG_ORDER) if n in self._dof_map], dtype=np.float32)
+            self.art.set_joint_positions(_leg_pos, joint_indices=_leg_idx)
+            self.art.set_joint_velocities(np.zeros_like(_leg_pos), joint_indices=_leg_idx)
 
         # 6) 构建下肢协同桥接器（接管 12 个腿关节）
         self.lower_bridge = LowerBodyBridge(
@@ -189,6 +269,41 @@ class IsaacGraspEnv:
             prim = self.stage.GetPrimAtPath(path)
             if prim and prim.IsValid():
                 return path
+        # 若同事 USD 中未内置相机 Prim，按 URDF 外参动态挂载到 LINK_HEAD_YAW/head_cam（零修改原 USD 文件）
+        head_path = f"{self.robot_prim}/LINK_HEAD_YAW"
+        head_prim = self.stage.GetPrimAtPath(head_path)
+        if head_prim and head_prim.IsValid():
+            from pxr import Gf, UsdGeom
+            cam_path = f"{head_path}/head_cam"
+            cam_usd = UsdGeom.Camera.Define(self.stage, cam_path)
+            # 由 URDF 计算 LINK_HEAD_YAW -> LINK_O2S_LEFT_RGB 相对外参，并转为 USD 相机系（-Z 朝前, +Y 朝上）
+            q_zero = {"J12_TORSO_YAW": 0.0, "J41_HEAD_PITCH": 0.0, "J42_HEAD_YAW": 0.0}
+            T_base_head = self.urdf.fk("LINK_HEAD_YAW", q_zero)
+            T_base_opt = self.urdf.fk(CAMERA_LINK, q_zero)
+            T_head_usd = inv_T(T_base_head) @ T_base_opt @ USD_CAM_TO_OPTICAL.T
+            # USD Gf.Matrix4d 采用行向量约定，需转置
+            m = T_head_usd.T
+            gf_mat = Gf.Matrix4d(
+                float(m[0, 0]), float(m[0, 1]), float(m[0, 2]), float(m[0, 3]),
+                float(m[1, 0]), float(m[1, 1]), float(m[1, 2]), float(m[1, 3]),
+                float(m[2, 0]), float(m[2, 1]), float(m[2, 2]), float(m[2, 3]),
+                float(m[3, 0]), float(m[3, 1]), float(m[3, 2]), float(m[3, 3]),
+            )
+            xformable = UsdGeom.Xformable(cam_usd.GetPrim())
+            xformable.ClearXformOpOrder()
+            xformable.AddTransformOp().Set(gf_mat)
+            # 按 table_params.yaml 内参设置针孔焦距（horizontalAperture=20.955mm）
+            w, h = self.table_cfg["camera"]["resolution"]
+            fx = float(self.table_cfg["camera"]["fx"])
+            horiz_ap = 20.955
+            vert_ap = horiz_ap * float(h) / float(w)
+            focal_len = fx * horiz_ap / float(w)
+            cam_usd.CreateHorizontalApertureAttr().Set(horiz_ap)
+            cam_usd.CreateVerticalApertureAttr().Set(vert_ap)
+            cam_usd.CreateFocalLengthAttr().Set(focal_len)
+            cam_usd.CreateClippingRangeAttr().Set(Gf.Vec2f(0.05, 100.0))
+            print(f"[INFO] 已按 URDF 外参动态挂载头部相机：{cam_path} (f={focal_len:.2f}mm)", flush=True)
+            return cam_path
         return None
 
     def _init_camera_sensor(self):
@@ -198,8 +313,22 @@ class IsaacGraspEnv:
         try:
             from isaacsim.sensors.camera import Camera
             w, h = self.table_cfg["camera"]["resolution"]
-            cam = Camera(prim_path=self._camera_prim_path, resolution=(int(w), int(h)))
+            w, h = int(w), int(h)
+            if (w, h) != (640, 544):
+                w, h = 640, 544
+            cam = Camera(prim_path=self._camera_prim_path, resolution=(w, h))
             cam.initialize()
+            try:
+                import carb.settings
+                carb.settings.get_settings().set("/rtx/post/aa/op", 0)
+            except Exception:  # noqa: BLE001
+                pass
+            K_mat = np.asarray(cam.get_intrinsics_matrix(), dtype=np.float64)
+            print(
+                f"[INFO] 头部相机已锁定分辨率 {cam.get_resolution()}，"
+                f"动态内参 fx={K_mat[0,0]:.2f} fy={K_mat[1,1]:.2f} cx={K_mat[0,2]:.2f} cy={K_mat[1,2]:.2f}",
+                flush=True,
+            )
             return cam
         except Exception as exc:  # noqa: BLE001
             print(f"[WARN] 头部相机传感器初始化失败（{exc}），可用 --use-gt-pose 调试", flush=True)
@@ -249,6 +378,14 @@ class IsaacGraspEnv:
             self.teleop_mod.set_target(self.stage, name, deg_clamped)
             self._last_cmd_deg[name] = deg_clamped
 
+    def set_torso_yaw_rad(self, yaw_rad: float) -> None:
+        """设置躯干偏航角 J12_TORSO_YAW（rad），用于像人一样自然转腰正对桌子。"""
+        deg = math.degrees(float(yaw_rad))
+        lo, hi = self.limits_deg.get("J12_TORSO_YAW", (-45.0, 45.0))
+        deg_clamped = max(lo, min(hi, deg))
+        self.teleop_mod.set_target(self.stage, "J12_TORSO_YAW", deg_clamped)
+        self._last_cmd_deg["J12_TORSO_YAW"] = deg_clamped
+
     def step_control(self) -> None:
         """推进 1 个 100 Hz 控制步（下肢步进 + 2 个 200 Hz 物理步 + 渲染）。"""
         self.lower_bridge.step_lower_body()
@@ -290,6 +427,82 @@ class IsaacGraspEnv:
             "J42_HEAD_YAW": float(self.table_cfg["scene"]["head_yaw_rad"]),
         }
         return self.urdf.fk(CAMERA_LINK, q_head)
+
+    def get_camera_intrinsics(self) -> np.ndarray | None:
+        """动态读取 Isaac Sim Camera.get_intrinsics_matrix() 真实内参矩阵（3×3）。"""
+        if self._camera_sensor is None:
+            return None
+        return np.asarray(self._camera_sensor.get_intrinsics_matrix(), dtype=np.float64)
+
+    def _ensure_verify_cameras(self) -> tuple[Any, Any]:
+        if hasattr(self, "_verify_cams") and self._verify_cams is not None:
+            return self._verify_cams
+        from isaacsim.sensors.camera import Camera
+        from pxr import Gf, UsdGeom
+
+        def _make_lookat_cam(prim_path: str, eye: tuple[float, float, float], target: tuple[float, float, float], focal_mm: float = 24.0):
+            cam_usd = UsdGeom.Camera.Define(self.stage, prim_path)
+            e = np.array(eye, dtype=float)
+            t = np.array(target, dtype=float)
+            fwd = t - e
+            fwd /= np.linalg.norm(fwd)
+            up = np.array([0.0, 0.0, 1.0], dtype=float)
+            right = np.cross(fwd, up)
+            right /= np.linalg.norm(right)
+            up_ortho = np.cross(right, fwd)
+            # USD camera: +X right, +Y up, -Z forward
+            T = np.eye(4, dtype=float)
+            T[:3, 0] = right
+            T[:3, 1] = up_ortho
+            T[:3, 2] = -fwd
+            T[:3, 3] = e
+            m = T.T
+            gf_mat = Gf.Matrix4d(*[float(m[r, c]) for r in range(4) for c in range(4)])
+            xf = UsdGeom.Xformable(cam_usd.GetPrim())
+            xf.ClearXformOpOrder()
+            xf.AddTransformOp().Set(gf_mat)
+            cam_usd.CreateHorizontalApertureAttr().Set(36.0)
+            cam_usd.CreateVerticalApertureAttr().Set(27.0)
+            cam_usd.CreateFocalLengthAttr().Set(float(focal_mm))
+            cam_usd.CreateClippingRangeAttr().Set(Gf.Vec2f(0.05, 50.0))
+            c = Camera(prim_path=prim_path, resolution=(800, 600))
+            c.initialize()
+            return c
+
+        pano = _make_lookat_cam("/World/VerifyPanoCam", (-1.25, -1.20, 1.35), (0.0, 0.0, 0.72), focal_mm=24.0)
+        closeup = _make_lookat_cam("/World/VerifyCloseupCam", (-0.32, 0.78, 0.84), (-0.12, 0.25, 0.72), focal_mm=32.0)
+        self._verify_cams = (pano, closeup)
+        return self._verify_cams
+
+    def capture_verify_frame(self, save_path: Path | str, caption: str = "") -> Path | None:
+        """保存核查截图（左：全景第三人称；右：手部与桌腿特写），Headless 与 GUI 通用。"""
+        try:
+            import cv2
+            pano, closeup = self._ensure_verify_cameras()
+            # 额外渲染 3 帧确保新相机画面刷新到位
+            for _ in range(3):
+                self.world.render()
+            rgba_p = pano.get_rgba()
+            rgba_c = closeup.get_rgba()
+            if rgba_p is None or rgba_p.size == 0 or rgba_c is None or rgba_c.size == 0:
+                return None
+            bgr_p = np.asarray(rgba_p[:, :, :3], dtype=np.uint8)[:, :, ::-1].copy()
+            bgr_c = np.asarray(rgba_c[:, :, :3], dtype=np.uint8)[:, :, ::-1].copy()
+            if bgr_p.shape[:2] != (600, 800):
+                bgr_p = cv2.resize(bgr_p, (800, 600))
+            if bgr_c.shape[:2] != (600, 800):
+                bgr_c = cv2.resize(bgr_c, (800, 600))
+            combo = np.hstack([bgr_p, bgr_c])
+            cv2.rectangle(combo, (0, 0), (combo.shape[1], 36), (20, 20, 20), -1)
+            cv2.putText(combo, f"PANORAMA | {caption}", (12, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.62, (255, 255, 255), 1, cv2.LINE_AA)
+            cv2.putText(combo, "HAND / TABLE_LEG CLOSEUP", (812, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.62, (0, 255, 200), 1, cv2.LINE_AA)
+            out = Path(save_path)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            cv2.imwrite(str(out), combo)
+            return out
+        except Exception as exc:  # noqa: BLE001
+            print(f"[WARN] 核查截图保存失败({save_path}): {exc}", flush=True)
+            return None
 
     def get_head_camera_image(self) -> np.ndarray:
         """读取头部相机 BGR 图像（640×544×3 uint8）。"""

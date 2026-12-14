@@ -195,12 +195,14 @@ class SafetyLogger:
             # 每步取两只手承重部位（hook_fingers，可含 PALM）中的最小总接触力
             hook_series = []
             for s in hold_samples:
-                per_hook = []
+                per_hand = []
                 for side in ("L", "R"):
+                    side_f = 0.0
                     for part in self.hook_fingers:
                         fn, ft = s["contacts"][side][part]
-                        per_hook.append(float(np.hypot(fn, ft)))
-                hook_series.append(min(per_hook) if per_hook else 0.0)
+                        side_f += float(np.hypot(fn, ft))
+                    per_hand.append(side_f)
+                hook_series.append(min(per_hand) if per_hand else 0.0)
             hook_arr = np.asarray(hook_series, dtype=float)
             hold_min_force = float(hook_arr.min())
             k = max(1, len(hook_arr) // 5)  # 前 20% vs 后 20% 均值计算力衰减率
@@ -226,6 +228,39 @@ class SafetyLogger:
             table_rise_mm = (self.samples[-1]["table_end_z"] - (self._table_z0 or 0.0)) * 1000.0
             slipped = True
             base_z_min = float(min(s["base_z"] for s in self.samples))
+
+        # 分阶段力矩峰值表（全阶段诚实记录，严禁过滤隐藏）
+        phase_groups = {
+            "settling": {"WAIT", "PERCEIVE", "BASE_ADJUST", "REPERCEIVE_LOCK", "TORSO_ALIGN"},
+            "approach": {"BRANCH_PLAN", "HAND_OPEN", "APPROACH", "PREGRASP", "GRASP", "DISTURBANCE_GATE"},
+            "hand_close": {"HAND_CLOSE"},
+            "lift": {"LIFT"},
+            "hold": {"HOLD"},
+            "active_work": {
+                "HAND_OPEN", "APPROACH", "PREGRASP", "GRASP",
+                "DISTURBANCE_GATE", "HAND_CLOSE", "LIFT", "HOLD",
+            },
+        }
+        phase_torques = {}
+        for pname, pstates in phase_groups.items():
+            psamps = [s for s in self.samples if s["state"] in pstates]
+            if psamps:
+                pf_pk = max(max(s["finger_torques"].values()) for s in psamps)
+                pw_pk = max(max(s["wrist_torques"].values()) for s in psamps)
+            else:
+                pf_pk, pw_pk = 0.0, 0.0
+            phase_torques[pname] = {
+                "sample_count": len(psamps),
+                "finger_peak_nm": round(float(pf_pk), 4),
+                "finger_utilization_pct": round(100.0 * float(pf_pk) / self.finger_limit, 2),
+                "wrist_peak_nm": round(float(pw_pk), 4),
+                "wrist_utilization_pct": round(100.0 * float(pw_pk) / self.wrist_limit, 2),
+            }
+        active_f_peak = phase_torques["active_work"]["finger_peak_nm"]
+        active_w_peak = phase_torques["active_work"]["wrist_peak_nm"]
+        active_within_limits = bool(
+            (active_f_peak <= self.finger_limit) and (active_w_peak <= self.wrist_limit)
+        )
 
         f_util_peak = 100.0 * f_peak_val / self.finger_limit
         w_util_peak = 100.0 * w_peak_val / self.wrist_limit
@@ -284,6 +319,8 @@ class SafetyLogger:
                 "min_base_z_m": round(base_z_min, 4),
                 "slipped": slipped,
             },
+            "phase_torques": phase_torques,
+            "active_work_within_limits": active_within_limits,
             "safety_verdict": verdict,
         }
 

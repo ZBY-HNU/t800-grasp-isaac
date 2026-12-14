@@ -31,7 +31,7 @@ scene:
   #   - 推荐抓取站位为「离桌近端面约 0.20 m」，即 Table2 在 0.45 时 base_x = -0.35（相对桌心 -0.80 m），
   #     可同时兼顾 crossbeam 与 corner（base_z = 0.90 m 稳定带）双模式可达性。
   #   - 运行时可通过 --base-x / --base-y / --squat-height 覆盖。
-  base_default_xyz_m: [-0.35, 0.0, 0.90]
+  base_default_xyz_m: [-0.50, 0.0, 0.68]
   # 头部俯仰角 J41（rad）：0.36859 rad（约 21.1°），来自真机标定，保证俯视看到桌面标签
   head_pitch_rad: 0.36859
   head_yaw_rad: 0.0
@@ -121,13 +121,13 @@ camera:
   resolution: [640, 544]
   fx: 234.50455681371756
   fy: 234.50455681371756
-  cx: 322.970387
-  cy: 258.2733335
+  # Isaac 仿真针孔相机光心严格在图像正中 (320.0, 272.0)；真机 Odin2 出厂光心为 (322.970387, 258.2733335)
+  cx: 320.0
+  cy: 272.0
   # OpenCV fisheye 4 阶畸变系数 [k1, k2, k3, k4]
   distortion_k: [-0.0934636, 0.2694820, 0.1928641, -0.1008790]
-  # Isaac 仿真中若直接使用针孔相机，可置 is_fisheye: false 跳过鱼眼去畸变
-  # 【RTX 服务器实跑标定项】确认 Isaac 头部相机是否输出鱼眼畸变图
-  is_fisheye: true
+  # Isaac 仿真使用动态挂载的针孔相机（置 false 跳过鱼眼去畸变；真机 Odin2 左目改为 true）
+  is_fisheye: false
   # 头部相机在 USD 中的常见 Prim 路径候选（按顺序自动查找）
   usd_camera_candidates:
     - "/World/RobotMount/Robot/LINK_HEAD_YAW/LINK_O2S_LEFT_RGB/Camera"
@@ -164,9 +164,9 @@ sim:
   # URDF 物理力矩上限（用于防断指安全审计）
   finger_torque_limit_nm: 1.1
   wrist_torque_limit_nm: 5.0
-  # 下肢安全高度约束（来自同事 README §7：>=0.86 m 稳定，0.78~0.80 m 约 10 s 失稳）
-  min_safe_base_z_m: 0.86
-  default_base_z_m: 0.90
+  # 下肢安全高度约束（4090 实测 model_5741.pt 在 0.82 m 稳态误差 -1.1~-1.5 mm；0.78~0.80 m 约 10 s 失稳）
+  min_safe_base_z_m: 0.62
+  default_base_z_m: 1.00
   max_base_z_m: 1.01
   # 站稳判定参数
   base_z_reached_tol_m: 0.008

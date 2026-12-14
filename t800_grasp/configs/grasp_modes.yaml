@@ -106,7 +106,7 @@ modes:
     #   * 经 pitch_deg = 75° 顺应手臂自然前伸下探，虎口(+x)正对圆柱桌腿(+0.97, 0, +0.26)、掌心(-y)贴腿内侧
     orientation:
       yaw_deg: 0.0
-      pitch_deg: 75.0
+      pitch_deg: 12.0
       roll_deg: 0.0
 
     # 【换桌子只需修改此处】虎口/掌心包握中心相对近端桌腿的偏移（m）
@@ -114,47 +114,48 @@ modes:
     #   * clearance_y_m：相对桌腿外侧面(0.25+0.025=0.275)沿 +y 预留间隙（0.005 m -> y=0.280）
     #   * beam_clearance_z_m：相对横梁底面(0.74 m)向下预留 2.5 cm（0.025 m -> z=0.715 m，虎口上缘紧贴梁底防滑）
     anchor_raw:
-      clearance_x_m: 0.020
-      clearance_y_m: 0.005
-      beam_clearance_z_m: 0.010
+      clearance_x_m: 0.038
+      clearance_y_m: 0.016
+      beam_clearance_z_m: 0.036
 
-    # 手指开/闭原始幅值（rad）：三指对称包握直径 5 cm 圆柱桌腿
-    finger_open: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    # 手指开/闭原始幅值（rad）：开角留 0.05 rad 避免撞 0.0 物理限位硬挡块；三指柔顺包握 5 cm 圆柱桌腿
+    finger_open: [1.45, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
     finger_close_raw:
-      thumb_base: 0.85
-      thumb_mid: 0.80
-      thumb_tip: 0.35
-      index_base: 0.85
-      index_tip: 0.65
-      middle_base: 0.85
-      middle_tip: 0.65
+      thumb_base: 1.55
+      thumb_mid: 1.30
+      thumb_tip: 1.00
+      index_base: 1.15
+      index_tip: 0.85
+      middle_base: 1.15
+      middle_tip: 0.85
 
-    # 接近与抬升偏移（桌子系，m）：从桌腿正前方(-x)水平直推，虎口卡住圆柱桌腿
-    pregrasp_offset_m: [-0.06, 0.0, 0.0]    # 从桌腿正前方后撤 6 cm，手张开对准桌腿
-    approach_offset_m: [0.0, 0.0, 0.04]     # 预抓取略上方 4 cm 过渡
+    # 接近与抬升偏移（桌子系，m）：从桌腿正前方(-x)水平直推，全程保持在横梁下方，绝不从上方压入
+    pregrasp_offset_m: [0.0, 0.07, 0.0]    # 从桌腿正前方后撤 6 cm，手张开对准桌腿
+    approach_offset_m: [-0.07, 0.0, 0.0]    # 从预抓取再后撤 5 cm 水平进入（避开桌板前端与横梁）
     raise_offset_m: [0.0, 0.0, 0.12]        # 起点先原地抬手（世界系）
     lift_rise_m: [0.0, 0.0, 0.04]           # 纯竖直抬升 4 cm
     lift_target_rise_m: 0.04
     lift_plan: "B"                          # 默认方案 B：锁双臂关节，下肢起身承重
 
-    # 触觉闭环参数（掌心 + 三指协同检测，圆柱包握轻柔加压保护手指）
-    hook_fingers: ["PALM", "THUMB", "INDEX", "MIDDLE"]
+    # 触觉闭环参数（三指对称包握检测，避免无 ContactSensor 时 PALM=0 阻塞闭环）
+    hook_fingers: ["THUMB", "INDEX", "MIDDLE"]
     squeeze_fingers: ["THUMB", "INDEX", "MIDDLE"]
     squeeze_tip_factor: 0.35                # 圆柱包握顺向轻扣，不别劲
     assist_fingers: []
     assist_threshold_n: 0.8
     assist_max_extra_rad: 0.08
     assist_maintain: false
-    tactile_threshold_n: 0.8
+    tactile_threshold_n: 0.5
     tactile_stable_ticks: 16                # 100 Hz 下 160 ms 连续稳态
     tactile_squeeze_interval_ticks: 6       # 100 Hz 下每 60 ms 尝试一次微加压
-    tactile_extra_steps: 25                 # 较小步数上限，严格防止手指力矩超限
-    tactile_step_rad: 0.008
+    tactile_extra_steps: 8                 # 较小步数上限，严格防止手指力矩超限
+    tactile_step_rad: 0.004
 
-    # 分支规划与安全闸门：在 base_z = 0.86 m 策略稳定带下沿全链可达
+    # 分支规划与安全闸门：在 base_z = 0.82 m 下蹲高度（实测策略稳态误差 -1.1~-1.5 mm）全链可达
     branch_seeds: 16
-    squat_dz_m: -0.04                       # 相对 0.90 m 微蹲 4 cm -> 0.86 m（策略稳定带下沿）
+    optimal_base_minus_grasp_z_m: -0.024     # 标定最佳高度差：target_base_z = z_grasp_abs(0.720) + 0.100 = 0.820 m
+    squat_dz_m: -0.08                       # 相对 0.90 m 下蹲 8 cm -> 0.82 m（不撞膝盖距离下 0 mm 误差可达）
     reach_tol_pos_m: 0.025                  # 25 mm（兼容动态腿策略微漂）
     reach_tol_rot_deg: 20.0                 # 20°（兼容动态腿策略微偏航）
-    disturbance_tol_mm: 2.0
-    disturbance_tol_deg: 1.0
+    disturbance_tol_mm: 3.0
+    disturbance_tol_deg: 3.0

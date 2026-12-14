@@ -218,3 +218,59 @@ def format_adjustment(adj: dict) -> str:
 def table_height(table_pose: np.ndarray) -> float:
     """返回桌子原点世界高度（T_world_table 平移的 z 分量）。"""
     return float(table_pose[2, 3])
+
+
+def compute_online_target_base_z(
+    z_base_curr: float,
+    T_base_table: np.ndarray,
+    mode_cfg: dict,
+    table_cfg: dict,
+    T_world_base: np.ndarray | None = None,
+) -> dict:
+    """基于当前骨盆高度 + 真实视觉测得的抓点相对高度，在线算出唯一绝对下蹲高度 target_base_z。
+
+    计算链（不依赖 --squat-height 或真值位姿，从任意初始站高启动均收敛到同一绝对高度）：
+      1. 取抓取模式在桌子系下的对称抓点中心 p_grasp_in_table = [hook_x, 0.0, hook_z]；
+      2. 用真实视觉 T_base_table = T_base_cam @ T_cam_table 变换到当前基座系得到 z_grasp_in_base；
+      3. 叠加当前骨盆世界高度 z_base_curr（若提供 T_world_base 则考虑微小俯仰/横滚）得到抓点绝对高度 z_grasp_abs；
+      4. 加上标定最佳高度差 optimal_base_minus_grasp_z_m 并按安全带 [min_safe_z, max_safe_z] 限幅，
+         得到唯一绝对目标高度 target_base_z。
+    """
+    sim_cfg = table_cfg.get("sim", {})
+    min_safe_z = float(sim_cfg.get("min_safe_base_z_m", 0.82))
+    max_safe_z = float(sim_cfg.get("max_base_z_m", 1.01))
+
+    hook_table = np.asarray(mode_cfg["derived"]["hook_table_m"], dtype=float).reshape(3)
+    p_grasp_in_table = np.array([hook_table[0], 0.0, hook_table[2]], dtype=float)
+    p_grasp_in_base = T_base_table[:3, :3] @ p_grasp_in_table + T_base_table[:3, 3]
+    z_grasp_in_base = float(p_grasp_in_base[2])
+
+    z_base_now = float(z_base_curr)
+    if T_world_base is not None:
+        z_grasp_abs = float((T_world_base[:3, :3] @ p_grasp_in_base)[2] + z_base_now)
+    else:
+        z_grasp_abs = z_base_now + z_grasp_in_base
+
+    offset_z = float(mode_cfg.get("optimal_base_minus_grasp_z_m", 0.100))
+    target_z_raw = z_grasp_abs + offset_z
+    target_z = float(np.clip(target_z_raw, min_safe_z, max_safe_z))
+    clamped = abs(target_z - target_z_raw) > 1e-6
+    dz = target_z - z_base_now
+
+    return {
+        "online_computed": True,
+        "z_base_curr_m": round(z_base_now, 4),
+        "z_grasp_in_base_m": round(z_grasp_in_base, 4),
+        "z_grasp_abs_m": round(z_grasp_abs, 4),
+        "optimal_offset_z_m": round(offset_z, 4),
+        "target_base_z_raw_m": round(target_z_raw, 4),
+        "target_base_z_m": round(target_z, 4),
+        "dz": round(dz, 4),
+        "dx": 0.0,
+        "dy": 0.0,
+        "dyaw": 0.0,
+        "need_adjust": abs(dz) > 0.005,
+        "clamped": bool(clamped),
+        "min_safe_z_m": min_safe_z,
+        "max_safe_z_m": max_safe_z,
+    }

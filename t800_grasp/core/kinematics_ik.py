@@ -285,38 +285,38 @@ ARM_MIRROR_SIGNS = np.array([1.0, -1.0, -1.0, 1.0, -1.0, 1.0, -1.0], dtype=float
 
 
 def _anti_twist_penalty(q: np.ndarray, q_mirror_ref: np.ndarray | None = None) -> float:
-    """生理防反拧与双臂对称分支惩罚：禁止肘偏航/肩偏航 180° 反拧及左右臂反分支。"""
+    """生理防反拧与双臂对称分支惩罚：在可达解中优先选择不反拧、左右镜像对称的分支。
+
+    权重保持在 0.01~0.03 量级，仅在误差相近的多个可达分支间择优，
+    绝不压倒大位置误差而选出不可达的坏解。
+    """
     pen = 0.0
-    # 抑制前臂自转 (J17/J31, idx=4) 与肩偏航 (J15/J29, idx=2) 超过 110° 的极端反拧
-    for idx, limit_rad in ((4, 1.92), (2, 1.92)):
+    # 抑制前臂自转 (J17/J31, idx=4) 与肩偏航 (J15/J29, idx=2) 超过 120° 的极端反拧
+    for idx, limit_rad in ((4, 2.10), (2, 2.10)):
         over = abs(float(q[idx])) - limit_rad
         if over > 0.0:
-            pen += 0.5 * over
-    # 若已解出左臂分支，优先保持右臂与左臂镜像同分支（防止一只手正、一只手反拧 180°）
+            pen += 0.02 * over
+    # 若已解出对侧臂分支，优先保持本侧与对侧镜像同分支（防止一只手正、一只手反拧 180°）
     if q_mirror_ref is not None:
         elbow_diff = abs(float(q[4] - q_mirror_ref[4]))
-        if elbow_diff > 1.0:
-            pen += 0.3 * (elbow_diff - 1.0)
+        if elbow_diff > 0.8:
+            pen += 0.03 * (elbow_diff - 0.8)
     return pen
 
 
 def plan_branch(arms: dict, sequence: list, seeds: int = 16, max_iter: int = 80,
                 rng_seed: int = 7) -> dict:
-    """16 起点整链分支规划（含生理防反拧 + 左右臂镜像同分支约束）。
+    """16 起点整链分支规划（含生理防反拧 + 左右臂双向镜像同分支约束）。
 
     sequence：[{side: (position, rotation)}, ...]，一般为 [approach, pregrasp, grasp, lift]（基座系）。
-    先求解左臂并抑制极端反拧分支，再将左臂解镜像作为右臂的首选种子与同分支参考，
-    杜绝左右手出现一只手正、一只手反拧 180° 的不对称错误姿势。
+    先求解左臂并抑制极端反拧分支，再将左臂解镜像作为右臂的首选种子与同分支参考；
+    若右臂解明显更优，再反向镜像回左臂，杜绝单侧掉入局部极小或 180° 反拧。
     返回 {side: [(q, err_pos[m], err_rot[rad]), ...]}，顺序与 sequence 一致。
     """
-    out = {}
-    order = [s for s in ("L", "R") if s in arms] + [s for s in arms if s not in ("L", "R")]
-    for side in order:
+    def _solve_side(side: str, mirror_chain: list[np.ndarray] | None) -> list:
         arm = arms[side]
         seed_list = arm.random_seeds(seeds, rng_seed)
-        mirror_chain = None
-        if side == "R" and "L" in out:
-            mirror_chain = [ARM_MIRROR_SIGNS * item[0] for item in out["L"]]
+        if mirror_chain is not None:
             seed_list = [mirror_chain[0]] + seed_list
 
         best, best_score = None, np.inf
@@ -325,13 +325,35 @@ def plan_branch(arms: dict, sequence: list, seeds: int = 16, max_iter: int = 80,
             chain, score = [], 0.0
             for k, targets in enumerate(sequence):
                 q_ref = mirror_chain[k] if mirror_chain is not None else None
-                q, ep, er = arm.solve(q, *targets[side], max_iter=max_iter, posture=q_ref)
+                q, ep, er = arm.solve(q, *targets[side], max_iter=max_iter)
+                if q_ref is not None and (ep > 0.010 or er > 0.05):
+                    q2, ep2, er2 = arm.solve(q_ref, *targets[side], max_iter=max_iter)
+                    if ep2 + 0.2 * er2 < ep + 0.2 * er:
+                        q, ep, er = q2, ep2, er2
                 chain.append((q.copy(), ep, er))
                 step_score = ep + 0.2 * er + _anti_twist_penalty(q, q_ref)
                 score = max(score, step_score)
             if score < best_score:
                 best, best_score = chain, score
-        out[side] = best
+        return best
+
+    out = {}
+    order = [s for s in ("L", "R") if s in arms] + [s for s in arms if s not in ("L", "R")]
+    for side in order:
+        mirror_chain = None
+        if side == "R" and "L" in out:
+            mirror_chain = [ARM_MIRROR_SIGNS * item[0] for item in out["L"]]
+        out[side] = _solve_side(side, mirror_chain)
+
+    # 双向对称兜底：若右臂整链精度明显优于左臂，用右臂镜像反哺左臂重解一次
+    if "L" in out and "R" in out:
+        worst_l = max(ep + 0.2 * er for _, ep, er in out["L"])
+        worst_r = max(ep + 0.2 * er for _, ep, er in out["R"])
+        if worst_r + 0.005 < worst_l:
+            mirror_l = [ARM_MIRROR_SIGNS * item[0] for item in out["R"]]
+            cand_l = _solve_side("L", mirror_l)
+            if max(ep + 0.2 * er for _, ep, er in cand_l) < worst_l:
+                out["L"] = cand_l
     return out
 
 
