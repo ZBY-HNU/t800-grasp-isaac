@@ -20,25 +20,29 @@ bash /root/start_vnc.sh
 
 ```bash
 cd /root/vision_grasp_handoff
+source /root/venvs/isaacsim/bin/activate
+export DISPLAY=:0
+export XAUTHORITY=/run/user/1000/gdm/Xauthority
+export OMNI_KIT_ACCEPT_EULA=YES
 
 # ① 标准水平包握桌腿 + 真实视觉 + 3D 实时画面（默认锁定站位 -0.50, 0.0, 0.68m；跑完窗口不关）
-DISPLAY=:0 /root/venvs/isaacsim/bin/python -m t800_grasp.run_grasp --mode table_leg --leg-mode ik --hold-seconds 12
+python -m t800_grasp.run_grasp --mode table_leg --leg-mode ik --hold-seconds 12
 
 # ② 无界面快速验收（自动保存 5 张核查图与指标 JSON）
-/root/venvs/isaacsim/bin/python -m t800_grasp.run_grasp --mode table_leg --leg-mode ik --hold-seconds 12 --headless
+python -m t800_grasp.run_grasp --mode table_leg --leg-mode ik --hold-seconds 12 --headless
 
 # ③ 测试从任意初始高度（如 0.95 m / 1.00 m）在线下蹲收敛到最佳高度
-/root/venvs/isaacsim/bin/python -m t800_grasp.run_grasp --mode table_leg --leg-mode ik --init-stand-z 0.95 --hold-seconds 12 --headless
+python -m t800_grasp.run_grasp --mode table_leg --leg-mode ik --init-stand-z 0.95 --hold-seconds 12 --headless
 
 # ④ 联动同事动态下肢策略（model_5741.pt，3D 画面）
-DISPLAY=:0 /root/venvs/isaacsim/bin/python -m t800_grasp.run_grasp --mode table_leg --leg-mode policy --hold-seconds 12
+python -m t800_grasp.run_grasp --mode table_leg --leg-mode policy --hold-seconds 12
 
 # ⑤ 真机众擎官方 ROS 2 SDK 后端（需先 source ROS 2 环境）
 ROS_DOMAIN_ID=69 RMW_IMPLEMENTATION=rmw_cyclonedds_cpp \
-  /root/venvs/isaacsim/bin/python -m t800_grasp.run_grasp --backend engineai_ros2 --mode table_leg --hold-seconds 12
+  python -m t800_grasp.run_grasp --backend engineai_ros2 --mode table_leg --hold-seconds 12
 
 # ⑥ 纯 Python 离线自检（不启 Isaac Sim，15 秒）
-/root/venvs/isaacsim/bin/python -m t800_grasp.tests.test_offline
+python -m t800_grasp.tests.test_offline
 ```
 
 *(若必须在 VNC 桌面终端里直接敲，先执行 `sudo -i` 切到 `root`，再运行上面的命令。)*

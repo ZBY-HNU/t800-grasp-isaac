@@ -116,18 +116,18 @@ modes:
     anchor_raw:
       clearance_x_m: 0.038
       clearance_y_m: 0.016
-      beam_clearance_z_m: 0.036
+      beam_clearance_z_m: 0.055
 
     # 手指开/闭原始幅值（rad）：开角留 0.05 rad 避免撞 0.0 物理限位硬挡块；三指柔顺包握 5 cm 圆柱桌腿
     finger_open: [1.45, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
     finger_close_raw:
-      thumb_base: 1.55
-      thumb_mid: 1.30
-      thumb_tip: 1.00
-      index_base: 1.15
-      index_tip: 0.85
-      middle_base: 1.15
-      middle_tip: 0.85
+      thumb_base: 1.50
+      thumb_mid: 1.05
+      thumb_tip: 0.85
+      index_base: 1.10
+      index_tip: 0.80
+      middle_base: 1.10
+      middle_tip: 0.80
 
     # 接近与抬升偏移（桌子系，m）：从桌腿正前方(-x)水平直推，全程保持在横梁下方，绝不从上方压入
     pregrasp_offset_m: [0.0, 0.07, 0.0]    # 从桌腿正前方后撤 6 cm，手张开对准桌腿
@@ -153,7 +153,7 @@ modes:
 
     # 分支规划与安全闸门：在 base_z = 0.82 m 下蹲高度（实测策略稳态误差 -1.1~-1.5 mm）全链可达
     branch_seeds: 16
-    optimal_base_minus_grasp_z_m: -0.024     # 标定最佳高度差：target_base_z = z_grasp_abs(0.720) + 0.100 = 0.820 m
+    optimal_base_minus_grasp_z_m: -0.005     # 标定最佳高度差：target_base_z = z_grasp_abs(0.685) - 0.005 = 0.680 m
     squat_dz_m: -0.08                       # 相对 0.90 m 下蹲 8 cm -> 0.82 m（不撞膝盖距离下 0 mm 误差可达）
     reach_tol_pos_m: 0.025                  # 25 mm（兼容动态腿策略微漂）
     reach_tol_rot_deg: 20.0                 # 20°（兼容动态腿策略微偏航）
