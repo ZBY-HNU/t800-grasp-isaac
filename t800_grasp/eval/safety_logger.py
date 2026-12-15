@@ -231,7 +231,7 @@ class SafetyLogger:
 
         # 分阶段力矩峰值表（全阶段诚实记录，严禁过滤隐藏）
         phase_groups = {
-            "settling": {"WAIT", "PERCEIVE", "BASE_ADJUST", "REPERCEIVE_LOCK", "TORSO_ALIGN"},
+            "settling": {"WAIT", "PERCEIVE", "BASE_ADJUST", "BASE_ADJUST_FINE", "REPERCEIVE_LOCK", "TORSO_ALIGN"},
             "approach": {"BRANCH_PLAN", "HAND_OPEN", "APPROACH", "PREGRASP", "GRASP", "DISTURBANCE_GATE"},
             "hand_close": {"HAND_CLOSE"},
             "lift": {"LIFT"},

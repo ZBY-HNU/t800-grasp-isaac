@@ -485,8 +485,44 @@ class GraspFSM:
         settled_z = float(self.env.get_base_world_pose()[2, 3])
         self.online_height_info["settled_base_z_m"] = round(settled_z, 4)
 
-        # 3) 站稳后复测并伸手前冻结锁姿
-        T_world_table = self._perceive_table("REPERCEIVE_LOCK", freeze_after=True)
+        # 3) 站稳后复测；若粗蹲前高视角测高偏差 > 2 mm，则用低视角高精度复测做一次细调，确保任意初始高度收敛到同一 target_base_z
+        T_world_table = self._perceive_table("REPERCEIVE_LOCK", freeze_after=False)
+        T_world_base_chk = self.env.get_base_world_pose()
+        fine_info = compute_online_target_base_z(
+            z_base_curr=float(T_world_base_chk[2, 3]),
+            T_base_table=inv_T(T_world_base_chk) @ T_world_table,
+            mode_cfg=self.mode_cfg,
+            table_cfg=self.table_cfg,
+            T_world_base=T_world_base_chk,
+        )
+        fine_target_z = float(fine_info["target_base_z_m"])
+        if abs(fine_target_z - settled_z) > 0.002:
+            self._set_state(
+                "BASE_ADJUST_FINE",
+                z_curr=f"{settled_z:.4f}m",
+                target_base_z=f"{fine_target_z:.4f}m",
+                dz=f"{fine_target_z - settled_z:+.4f}m",
+            )
+            if hasattr(self.lower, "request_target_base_z"):
+                self.lower.request_target_base_z(fine_target_z)
+            else:
+                self.lower.request_base_adjust(dz=float(fine_target_z - settled_z))
+            fine_ticks = int(round(3.0 * self.control_hz))
+            for _ in range(fine_ticks):
+                st = self._step()
+                if st.get("fault", False):
+                    return self._finish(False, "lower_body_fault_during_base_adjust_fine")
+                if st.get("is_stable", False):
+                    break
+            settled_z = float(self.env.get_base_world_pose()[2, 3])
+            target_base_z = fine_target_z
+            self.online_height_info = fine_info
+            self.online_height_info["settled_base_z_m"] = round(settled_z, 4)
+            self.last_base_adjust = self.online_height_info
+            print(f"=== 细调收敛目标高度 target_base_z = {target_base_z:.3f} m (实测 {settled_z:.4f} m) ===", flush=True)
+            T_world_table = self._perceive_table("REPERCEIVE_LOCK", freeze_after=True)
+        else:
+            self.pose_filter.freeze()
         self.table_ref = self.env.get_table_world_pose()  # 扰动闸门基线
         self._save_verify_frame(
             "02_squat_settled.png",
@@ -580,19 +616,28 @@ class GraspFSM:
         self._set_state("LIFT", plan=plan_name, z0=f"{z0:.4f}", target_rise=f"{target_rise:.3f}m")
 
         if plan_name == "B":
-            # 方案 B：保持双臂关节角锁死，分步请求下肢起身直到桌端实测抬升达到 target_rise
+            # 方案 B：保持双臂关节角锁死，两段式柔顺起身——前 1.8 cm / 桌端未起抬前以 0.010 m/s 极慢轻触梁底，
+            # 消除食指/拇指顶梁瞬态冲击；确认桌面随动抬离（≥ 3 mm）后再平稳提速至 0.025 m/s 完成 40 mm 抬升
             lift_vec = np.asarray(self.mode_cfg["lift_rise_m"], dtype=float).reshape(-1)
             nominal_rise = float(lift_vec[-1])
             cmd_rise = min(nominal_rise * 1.8, 0.08)
+            base_z_lift0 = float(self.env.get_base_world_pose()[2, 3])
             if hasattr(self.lower, "set_height_rate"):
-                self.lower.set_height_rate(0.030)
+                self.lower.set_height_rate(0.010)
             self.lower.request_base_adjust(dz=+cmd_rise)
-            max_lift_ticks = int(round(7.0 * self.control_hz))
+            soft_phase = True
+            max_lift_ticks = int(round(9.0 * self.control_hz))
             for _ in range(max_lift_ticks):
                 st = self._step()
                 if st.get("fault", False):
                     return self._finish(False, "lower_body_fault_during_lift")
-                if self._table_near_end_z() - z0 >= target_rise:
+                rise_now = self._table_near_end_z() - z0
+                base_dz_now = float(self.env.get_base_world_pose()[2, 3]) - base_z_lift0
+                if soft_phase and (rise_now >= 0.003 or base_dz_now >= 0.018):
+                    soft_phase = False
+                    if hasattr(self.lower, "set_height_rate"):
+                        self.lower.set_height_rate(0.025)
+                if rise_now >= target_rise:
                     # 到位后锁定当前高度不再继续上升
                     self.lower.request_base_adjust(dz=0.0)
                     break

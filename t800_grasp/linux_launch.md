@@ -80,3 +80,40 @@ nvidia-smi
 | `--speed` | `1.0` | 上肢动作速度倍率（如 `0.5` 慢放观察） |
 | `--headless` | 开关 | 无界面模式（只跑物理与保存截图/指标） |
 | `--use-gt-pose` | 开关（验收禁开） | 跳过视觉 PnP 直接读真值（仅调试用，开启将判 `success=False`） |
+
+---
+
+## 5. 版本管理：查看、切换并启动指定历史版本
+
+### 已有已验证版本标签（Git Tags）
+| 标签名 | 说明 |
+| --- | --- |
+| `baseline-v1.0-horiz-table-leg` | 首次定型的水平包握桌腿（食指位于横梁下 `beam_clearance_z=0.055`，外层下肢限位，SDK 适配） |
+| **`baseline-v1.1-z-converged`（当前推荐）** | 在 v1.0 基础上加入**两段式柔顺起抬 + 低视角高度细调**，`0.68 / 0.95 / 1.00 m` 三组初始高度全部 `success=True` (`CAUTION`)，含 `12_14baseline.md` 与 `model_5741.pt` 下限报告 |
+
+### 在终端切换到某一个版本并运行
+```bash
+# 1) 查看全部可用版本标签（本地 Windows Git Bash / PowerShell 或云端仓库目录均适用）
+git tag -n
+
+# 2) 切换到指定版本（例如切回 v1.0 或 v1.1）
+git checkout baseline-v1.1-z-converged
+# 若要切回旧版：git checkout baseline-v1.0-horiz-table-leg
+
+# 3) 切完版本后，直接运行第 2 节的启动命令即可，例如：
+cd /root/vision_grasp_handoff
+source /root/venvs/isaacsim/bin/activate
+export DISPLAY=:0
+export XAUTHORITY=/run/user/1000/gdm/Xauthority
+export OMNI_KIT_ACCEPT_EULA=YES
+python -m t800_grasp.run_grasp --mode table_leg --leg-mode ik --init-stand-z 1.00 --hold-seconds 12
+
+# 4) 测完切回最新主线 main
+git checkout main
+```
+
+### 云端重新开机后一键同步本地最新代码到云端（在本地 Windows PowerShell 执行）
+```powershell
+# 端口按智星云最新 SSH 端口替换（默认 21424）
+scp -P 21424 -r e:\vision_grasp_handoff\t800_grasp\adapters e:\vision_grasp_handoff\t800_grasp\configs e:\vision_grasp_handoff\t800_grasp\core e:\vision_grasp_handoff\t800_grasp\eval e:\vision_grasp_handoff\t800_grasp\run_grasp.py e:\vision_grasp_handoff\t800_grasp\linux_launch.md e:\vision_grasp_handoff\t800_grasp\12_14baseline.md root@180.127.11.169:/root/vision_grasp_handoff/t800_grasp/
+```
