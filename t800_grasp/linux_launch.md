@@ -8,9 +8,9 @@
 
 ```bash
 # 本地 Windows 终端 SSH 登录（电信优先；重启实例后端口以控制台为准）
-ssh root@180.127.11.169 -p 21424
+ssh root@180.127.11.177 -p 28536
 
-# 启动 VNC（启动后浏览器访问 http://180.127.11.169:21476/vnc.html ，密码 t800grasp）
+# 启动 VNC（启动后浏览器访问 http://180.127.11.177:28594/vnc.html ，密码 t800grasp）
 bash /root/start_vnc.sh
 ```
 
@@ -114,6 +114,6 @@ git checkout main
 
 ### 云端重新开机后一键同步本地最新代码到云端（在本地 Windows PowerShell 执行）
 ```powershell
-# 端口按智星云最新 SSH 端口替换（默认 21424）
-scp -P 21424 -r e:\vision_grasp_handoff\t800_grasp\adapters e:\vision_grasp_handoff\t800_grasp\configs e:\vision_grasp_handoff\t800_grasp\core e:\vision_grasp_handoff\t800_grasp\eval e:\vision_grasp_handoff\t800_grasp\run_grasp.py e:\vision_grasp_handoff\t800_grasp\linux_launch.md e:\vision_grasp_handoff\t800_grasp\12_14baseline.md root@180.127.11.169:/root/vision_grasp_handoff/t800_grasp/
+# 端口按智星云最新 SSH 端口替换（当前 RTX 5090 为 28536）
+scp -P 28536 -r e:\vision_grasp_handoff\t800_grasp\adapters e:\vision_grasp_handoff\t800_grasp\configs e:\vision_grasp_handoff\t800_grasp\core e:\vision_grasp_handoff\t800_grasp\eval e:\vision_grasp_handoff\t800_grasp\run_grasp.py e:\vision_grasp_handoff\t800_grasp\linux_launch.md e:\vision_grasp_handoff\t800_grasp\12_14baseline.md root@180.127.11.177:/root/vision_grasp_handoff/t800_grasp/
 ```
