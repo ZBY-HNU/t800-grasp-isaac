@@ -32,18 +32,15 @@ from ..eval.safety_logger import SafetyLogger
 @dataclass
 class FSMConfig:
     """状态机运行时可调参数。"""
-    mode: str = "crossbeam"
-    lift_plan: str | None = None          # None 时取 grasp_modes.yaml 默认值（B）
+    mode: str = "table_leg"
     hold_seconds: float = 12.0            # 保持期时长（推荐 10–20 s）
     wait_seconds: float = 1.0             # 启动稳定等待时长
     perceive_frames: int = 5              # 每次视觉感知采集帧数（多帧中值+EMA）
     base_adjust_timeout_s: float = 8.0    # 等待下肢调高站稳的最大超时
     squat_override_dz: float | None = None
-    use_gt_table_pose: bool = False       # 调试开关：True 时跳过 PnP 直接用真值位姿
     speed: float = 1.0                    # 动作速度倍率（如 0.3 表示 0.3 倍慢动作便于观察）
     output_dir: Path = field(default_factory=lambda: Path("t800_grasp/outputs"))
     verify_frames_dir: Path | None = None
-    used_manual_squat_height: bool = False
 
 
 class GraspFSM:
@@ -242,18 +239,15 @@ class GraspFSM:
         max_attempts = max(15, self.cfg.perceive_frames * 4)
         for _ in range(max_attempts):
             self._step(record_safety=False)
-            if self.cfg.use_gt_table_pose:
-                T_world_raw = self.env.get_table_world_pose()
-            else:
-                img = self.env.get_head_camera_image()
-                T_cam_table, _, info = self.detector.estimate(img)
-                if T_cam_table is None:
-                    continue
-                last_ids = list(info.get("detected_ids", []))
-                last_reproj = float(info.get("reproj_px", 0.0))
-                T_world_base = self.env.get_base_world_pose()
-                T_base_cam = self.env.get_camera_pose_in_base()
-                T_world_raw = T_world_base @ T_base_cam @ T_cam_table
+            img = self.env.get_head_camera_image()
+            T_cam_table, _, info = self.detector.estimate(img)
+            if T_cam_table is None:
+                continue
+            last_ids = list(info.get("detected_ids", []))
+            last_reproj = float(info.get("reproj_px", 0.0))
+            T_world_base = self.env.get_base_world_pose()
+            T_base_cam = self.env.get_camera_pose_in_base()
+            T_world_raw = T_world_base @ T_base_cam @ T_cam_table
             T_filtered, stats = self.pose_filter.update(T_world_raw)
             got_valid += 1
             if got_valid >= self.cfg.perceive_frames:
@@ -609,53 +603,35 @@ class GraspFSM:
         if not ok_tactile:
             return self._finish(False, "tactile_threshold_not_reached")
 
-        # 8) 抬升（默认方案 B：锁双臂关节 + 下肢起身；备选方案 A：纯上肢关节空间抬升）
-        plan_name = (self.cfg.lift_plan or str(self.mode_cfg.get("lift_plan", "B"))).upper()
+        # 8) 抬升（方案 B：保持双臂关节角锁死，两段式柔顺起身——前 1.8 cm / 桌端未起抬前以 0.010 m/s 极慢轻触梁底，
+        #    消除食指/拇指顶梁瞬态冲击；确认桌面随动抬离 ≥ 3 mm 后再平稳提速至 0.025 m/s 完成 40 mm 抬升）
         target_rise = float(self.mode_cfg.get("lift_target_rise_m", 0.04))
         z0 = self._table_near_end_z()
-        self._set_state("LIFT", plan=plan_name, z0=f"{z0:.4f}", target_rise=f"{target_rise:.3f}m")
+        self._set_state("LIFT", plan="B", z0=f"{z0:.4f}", target_rise=f"{target_rise:.3f}m")
 
-        if plan_name == "B":
-            # 方案 B：保持双臂关节角锁死，两段式柔顺起身——前 1.8 cm / 桌端未起抬前以 0.010 m/s 极慢轻触梁底，
-            # 消除食指/拇指顶梁瞬态冲击；确认桌面随动抬离（≥ 3 mm）后再平稳提速至 0.025 m/s 完成 40 mm 抬升
-            lift_vec = np.asarray(self.mode_cfg["lift_rise_m"], dtype=float).reshape(-1)
-            nominal_rise = float(lift_vec[-1])
-            cmd_rise = min(nominal_rise * 1.8, 0.08)
-            base_z_lift0 = float(self.env.get_base_world_pose()[2, 3])
-            if hasattr(self.lower, "set_height_rate"):
-                self.lower.set_height_rate(0.010)
-            self.lower.request_base_adjust(dz=+cmd_rise)
-            soft_phase = True
-            max_lift_ticks = int(round(9.0 * self.control_hz))
-            for _ in range(max_lift_ticks):
-                st = self._step()
-                if st.get("fault", False):
-                    return self._finish(False, "lower_body_fault_during_lift")
-                rise_now = self._table_near_end_z() - z0
-                base_dz_now = float(self.env.get_base_world_pose()[2, 3]) - base_z_lift0
-                if soft_phase and (rise_now >= 0.003 or base_dz_now >= 0.018):
-                    soft_phase = False
-                    if hasattr(self.lower, "set_height_rate"):
-                        self.lower.set_height_rate(0.025)
-                if rise_now >= target_rise:
-                    # 到位后锁定当前高度不再继续上升
-                    self.lower.request_base_adjust(dz=0.0)
-                    break
-        else:
-            # 方案 A：保持下肢不动，双臂沿 q_grasp -> q_lift 推进直到桌端达标
-            q_start = {s: chain[s][2][0].copy() for s in ("L", "R")}
-            q_end = {s: chain[s][3][0].copy() for s in ("L", "R")}
-            steps = int(round(2.5 * self.control_hz))
-            for i in range(1, steps + 1):
-                scale = 1.8 * i / steps
-                for side in ("L", "R"):
-                    lo, hi = self.arms[side].lo, self.arms[side].hi
-                    self.arm_cmd_rad[side] = np.clip(q_start[side] + scale * (q_end[side] - q_start[side]), lo, hi)
-                st = self._step()
-                if st.get("fault", False):
-                    return self._finish(False, "lower_body_fault_during_lift")
-                if self._table_near_end_z() - z0 >= target_rise:
-                    break
+        lift_vec = np.asarray(self.mode_cfg["lift_rise_m"], dtype=float).reshape(-1)
+        nominal_rise = float(lift_vec[-1])
+        cmd_rise = min(nominal_rise * 1.8, 0.08)
+        base_z_lift0 = float(self.env.get_base_world_pose()[2, 3])
+        if hasattr(self.lower, "set_height_rate"):
+            self.lower.set_height_rate(0.010)
+        self.lower.request_base_adjust(dz=+cmd_rise)
+        soft_phase = True
+        max_lift_ticks = int(round(9.0 * self.control_hz))
+        for _ in range(max_lift_ticks):
+            st = self._step()
+            if st.get("fault", False):
+                return self._finish(False, "lower_body_fault_during_lift")
+            rise_now = self._table_near_end_z() - z0
+            base_dz_now = float(self.env.get_base_world_pose()[2, 3]) - base_z_lift0
+            if soft_phase and (rise_now >= 0.003 or base_dz_now >= 0.018):
+                soft_phase = False
+                if hasattr(self.lower, "set_height_rate"):
+                    self.lower.set_height_rate(0.025)
+            if rise_now >= target_rise:
+                # 到位后锁定当前高度不再继续上升
+                self.lower.request_base_adjust(dz=0.0)
+                break
 
         # 9) 10–20 s 保持期安全监控（第 10 s 自动保存 05_lift_hold_10s.png）
         self._set_state("HOLD", duration_s=f"{self.cfg.hold_seconds:.1f}")
@@ -681,10 +657,6 @@ class GraspFSM:
         fail_reasons: list[str] = []
         if not success:
             fail_reasons.append(reason)
-        if self.cfg.use_gt_table_pose:
-            fail_reasons.append("used_gt_pose_forbidden")
-        if self.cfg.used_manual_squat_height:
-            fail_reasons.append("manual_squat_height_forbidden")
         if not (self.online_height_info and self.online_height_info.get("online_computed")):
             fail_reasons.append("online_height_not_computed")
         v_err = self.vision_audit.get("reperceive_grasp_err_mm")
@@ -709,7 +681,7 @@ class GraspFSM:
         self.logger.set_metadata(
             success=final_success,
             reason=final_reason,
-            lift_plan=(self.cfg.lift_plan or self.mode_cfg.get("lift_plan", "B")),
+            lift_plan="B",
             base_adjust=self.last_base_adjust,
             online_height_info=self.online_height_info,
             vision_audit=self.vision_audit,

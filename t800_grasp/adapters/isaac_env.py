@@ -32,22 +32,6 @@ from .lower_body_bridge import LowerBodyBridge
 # 等价于绕 X 轴旋转 180°：diag(1, -1, -1, 1)
 USD_CAM_TO_OPTICAL = np.diag([1.0, -1.0, -1.0, 1.0])
 
-# 指尖与掌心对应的 USD link 名称（用于接触力代理查询）
-CONTACT_LINK_MAP = {
-    "L": {
-        "THUMB": "LINK_THUMB_TIP_L",
-        "INDEX": "LINK_INDEX_TIP_L",
-        "MIDDLE": "LINK_MIDDLE_TIP_L",
-        "PALM": "LINK_WRIST_ROLL_L",
-    },
-    "R": {
-        "THUMB": "LINK_THUMB_TIP_R",
-        "INDEX": "LINK_INDEX_TIP_R",
-        "MIDDLE": "LINK_MIDDLE_TIP_R",
-        "PALM": "LINK_WRIST_ROLL_R",
-    },
-}
-
 
 def gf_matrix_to_numpy(gf_mat: Any) -> np.ndarray:
     """USD `Gf.Matrix4d`（行向量约定）-> NumPy 4×4（列向量约定，需转置）。"""
@@ -255,10 +239,9 @@ class IsaacGraspEnv:
             initial_squat_height=init_z,
         )
 
-        # 7) 头部相机与接触力传感器句柄（按需挂载，缺失时降级不崩溃）
+        # 7) 头部相机传感器句柄（触觉闭环统一走实测关节力矩代理）
         self._camera_prim_path = self._find_camera_prim()
         self._camera_sensor = self._init_camera_sensor()
-        self._contact_sensors = self._init_contact_sensors()
         self._last_cmd_deg: dict[str, float] = {}
 
         if not self.headless:
@@ -308,7 +291,7 @@ class IsaacGraspEnv:
 
     def _init_camera_sensor(self):
         if self._camera_prim_path is None:
-            print("[WARN] 未在 USD Stage 中找到头部相机 Prim，图像感知将无法出图（可用 --use-gt-pose 调试）", flush=True)
+            print("[WARN] 未在 USD Stage 中找到头部相机 Prim，图像感知将无法出图", flush=True)
             return None
         try:
             from isaacsim.sensors.camera import Camera
@@ -331,30 +314,8 @@ class IsaacGraspEnv:
             )
             return cam
         except Exception as exc:  # noqa: BLE001
-            print(f"[WARN] 头部相机传感器初始化失败（{exc}），可用 --use-gt-pose 调试", flush=True)
+            print(f"[WARN] 头部相机传感器初始化失败（{exc}）", flush=True)
             return None
-
-    def _init_contact_sensors(self) -> dict:
-        """在 6 个指尖 + 2 个掌心上挂载 PhysX ContactSensor（若环境不支持则返回空字典，走代理回退）。"""
-        sensors = {"L": {}, "R": {}}
-        try:
-            from isaacsim.sensors.physics import ContactSensor
-            for side in ("L", "R"):
-                for part, link_name in CONTACT_LINK_MAP[side].items():
-                    prim_path = f"{self.robot_prim}/{link_name}/contact_sensor_{part.lower()}"
-                    cs = ContactSensor(
-                        prim_path=prim_path,
-                        name=f"cs_{side}_{part}",
-                        min_threshold=0.0,
-                        max_threshold=500.0,
-                        radius=-1.0,
-                    )
-                    cs.initialize()
-                    sensors[side][part] = cs
-        except Exception as exc:  # noqa: BLE001
-            print(f"[WARN] ContactSensor 挂载受限（{exc}），将回退到关节力矩代理触觉", flush=True)
-            return {}
-        return sensors
 
     # ---- 上肢控制下发（独立左右臂/手，关闭自动镜像） ------------------------
     def set_upper_body_targets_rad(
@@ -507,7 +468,7 @@ class IsaacGraspEnv:
     def get_head_camera_image(self) -> np.ndarray:
         """读取头部相机 BGR 图像（640×544×3 uint8）。"""
         if self._camera_sensor is None:
-            raise RuntimeError("头部相机传感器未初始化，请检查 USD 相机路径或使用 --use-gt-pose")
+            raise RuntimeError("头部相机传感器未初始化，请检查 USD 相机路径")
         rgba = self._camera_sensor.get_rgba()
         if rgba is None or rgba.size == 0:
             raise RuntimeError("头部相机尚未出图")
@@ -540,26 +501,8 @@ class IsaacGraspEnv:
         return self._read_joint_torques(WRIST_JOINTS, kp_deg_fallback=50.0 * math.pi / 180.0)
 
     def get_contact_forces(self) -> dict[str, dict[str, tuple[float, float]]]:
-        """读取左右手 6 个指尖 + 掌心的接触力，分解为 `(法向承重分量 N, 侧向剪切分量 N)`。"""
+        """用实测手指关节力矩 / 有效力臂（~0.04 m）计算左右手 6 指尖接触力代理 `(法向 N, 侧向 N)`。"""
         out: dict[str, dict[str, tuple[float, float]]] = {"L": {}, "R": {}}
-        if self._contact_sensors:
-            for side in ("L", "R"):
-                for part, cs in self._contact_sensors[side].items():
-                    frame = cs.get_current_frame()
-                    if frame and frame.get("in_contact", False):
-                        f_vec = np.asarray(frame.get("force", [0.0, 0.0, 0.0]), dtype=float)
-                        if f_vec.size == 3:
-                            # 世界系下以竖直 Z 分量近似支撑法向，水平 XY 合力近似侧向剪切
-                            fn = abs(float(f_vec[2]))
-                            ft = float(math.hypot(f_vec[0], f_vec[1]))
-                        else:
-                            fn, ft = abs(float(f_vec.ravel()[0])), 0.0
-                        out[side][part] = (fn, ft)
-                    else:
-                        out[side][part] = (0.0, 0.0)
-            return out
-
-        # 若无 ContactSensor，用手指关节力矩 / 有效力臂（~0.04 m）做一阶触觉代理
         f_torq = self.get_finger_torques_nm()
         for side, hlist in (("L", HAND_L), ("R", HAND_R)):
             out[side]["THUMB"] = (abs(f_torq[hlist[1]]) / 0.04, abs(f_torq[hlist[0]]) / 0.06)

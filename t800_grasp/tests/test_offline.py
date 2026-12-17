@@ -1,14 +1,14 @@
-"""纯 Python 离线自检脚本（零 Isaac 依赖，Windows 本地直接运行）。
+"""纯 Python 离线自检脚本（零 Isaac 依赖，Windows / Linux 本地直接运行）。
 
 模块职责：
   在不依赖 Isaac Sim / PyTorch / OpenCV 的纯 Python + NumPy + PyYAML 环境下，依次校验：
     1. 零 Isaac 依赖静态检查（core/ 与 eval/ 源码严禁 import isaacsim）；
     2. YAML 配置加载与派生几何量动态计算（table_3 几何、CrossBeamNear、FrameBeamFront/Back、4 个 36h11 标签）；
-    3. crossbeam 与 corner 双模式的抓取位姿反推、右手 MIRROR_Y 镜像对称性、以及防纵梁干涉检查；
+    3. table_leg 抓取位姿反推、右手 MIRROR_Y 镜像对称性、水平握拳朝向与防纵梁干涉检查；
     4. URDF 运动学 FK/IK 收敛、16 起点整链分支规划（APPROACH → PREGRASP → GRASP → LIFT）与物理限位余量；
     5. vision_pnp 4 码 16 角点几何与 PoseFilter（中值抗野值 + EMA/SLERP + 伸手前冻结锁姿）单元测试；
-    6. base_adjust 位置(10 mm)与姿态(3°)判据分离单元测试 + 下肢安全高度下限(0.86 m)约束检查；
-    7. safety_logger + compare.py 模拟 12 s 保持数据全流程导出与双方案对比报告验证。
+    6. base_adjust 判据分离 + 在线算高收敛到 0.680 m 单元测试；
+    7. SafetyLogger 5 项防断指指标导出 + 众擎 ROS 2 JointCommand 50 DOF 打包协议单元测试。
 
 运行命令：
   python -m t800_grasp.tests.test_offline
@@ -21,10 +21,12 @@ from pathlib import Path
 
 import numpy as np
 
+from ..adapters.engineai_ros2_env import pack_engineai_joint_command_payload
 from ..core.base_adjust import (
     REACH_TOL_POS_M,
     REACH_TOL_ROT_RAD,
     compute_base_adjustment,
+    compute_online_target_base_z,
     format_adjustment,
     is_pose_reachable,
 )
@@ -38,8 +40,6 @@ from ..core.config_loader import (
     wrist_pose_in_table,
 )
 from ..core.kinematics_ik import (
-    ARM_L,
-    ARM_R,
     HAND_L,
     HAND_R,
     WRIST_JOINTS,
@@ -50,7 +50,6 @@ from ..core.kinematics_ik import (
 )
 from ..core.transforms import inv_T, make_T, mirror_pose, rot_z
 from ..core.vision_pnp import PoseFilter, TableDetector
-from ..eval.compare import run_compare
 from ..eval.safety_logger import SafetyLogger
 
 HOME_POSTURE = {
@@ -94,50 +93,43 @@ def test_yaml_and_derived_geometry() -> tuple[dict, dict]:
 
     assert tcfg["apriltag"]["dictionary"] == "DICT_APRILTAG_36h11"
     assert set(tcfg["apriltag"]["tags"].keys()) == {10, 11, 12, 13}
-    assert "crossbeam" in modes and "table_leg" in modes
-    assert math.isclose(modes["crossbeam"]["squeeze_tip_factor"], -1.0, abs_tol=1e-6)
-    assert modes["crossbeam"]["lift_plan"] == "B"
+    assert set(modes.keys()) == {"table_leg"}
     assert modes["table_leg"]["lift_plan"] == "B"
 
     print(
         f"[PASS] 2. YAML 加载与派生几何校验 "
-        f"(桌底={t['bottom_z_m']:.2f}m, CrossBeamNear x={t['crossbeam']['near_x_range_m']}, "
+        f"(桌底={t['bottom_z_m']:.2f}m, CrossBeamNear底={t['crossbeam']['bottom_z_m']:.2f}m, "
         f"FrameBeam y={t['frame_beam']['y_range_pos_m']}, 4x36h11 ID=10..13)"
     )
     return tcfg, modes
 
 
 def test_grasp_geometry_and_clearance(tcfg: dict, modes: dict) -> None:
-    """检查 3：双模式抓取位姿反推、右手镜像对称性与防纵梁干涉检查。"""
+    """检查 3：table_leg 水平握拳抓取位姿反推、右手镜像对称性与防纵梁干涉检查。"""
     T_table = make_T(np.eye(3), tcfg["scene"]["table_world_xyz_m"])
-    for name in ("crossbeam", "table_leg"):
-        mcfg = modes[name]
-        T_w_L = wrist_pose_in_table(0.0, mcfg, tcfg)
-        T_w_R = mirror_pose(T_w_L)
-        # 验证刚体合法性（det(R) = +1）与左右手关于 y=0 镜像对称
-        assert math.isclose(float(np.linalg.det(T_w_L[:3, :3])), 1.0, abs_tol=1e-6)
-        assert math.isclose(float(np.linalg.det(T_w_R[:3, :3])), 1.0, abs_tol=1e-6)
-        assert math.isclose(T_w_L[1, 3], -T_w_R[1, 3], abs_tol=1e-6)
-        assert math.isclose(T_w_L[0, 3], T_w_R[0, 3], abs_tol=1e-6)
-        assert math.isclose(T_w_L[2, 3], T_w_R[2, 3], abs_tol=1e-6)
+    mcfg = modes["table_leg"]
+    T_w_L = wrist_pose_in_table(0.0, mcfg, tcfg)
+    T_w_R = mirror_pose(T_w_L)
+    assert math.isclose(float(np.linalg.det(T_w_L[:3, :3])), 1.0, abs_tol=1e-6)
+    assert math.isclose(float(np.linalg.det(T_w_R[:3, :3])), 1.0, abs_tol=1e-6)
+    assert math.isclose(T_w_L[1, 3], -T_w_R[1, 3], abs_tol=1e-6)
+    assert math.isclose(T_w_L[0, 3], T_w_R[0, 3], abs_tol=1e-6)
+    assert math.isclose(T_w_L[2, 3], T_w_R[2, 3], abs_tol=1e-6)
 
-        poses_w = grasp_poses_in_world(T_table, mcfg, tcfg)
-        assert set(poses_w.keys()) == {"APPROACH", "PREGRASP", "GRASP", "LIFT"}
+    poses_w = grasp_poses_in_world(T_table, mcfg, tcfg)
+    assert set(poses_w.keys()) == {"APPROACH", "PREGRASP", "GRASP", "LIFT"}
 
-        clr = check_frame_beam_clearance(mcfg, tcfg)
-        assert clr["is_clear"], f"{name} 与纵梁发生干涉：{clr}"
-        extra = ""
-        if name == "table_leg":
-            wu = mcfg["derived"]["web_up_table"]
-            pn = mcfg["derived"]["palm_normal_table"]
-            assert wu[0] > 0.85, f"table_leg 虎口未正对桌腿 +x：{wu}"
-            assert pn[1] < -0.9, f"table_leg 掌心未朝向桌腿内侧 -y：{pn}"
-            extra = f", web_x=+{wu[0]:.2f}, palm_y={pn[1]:.2f}"
-        print(
-            f"[PASS] 3.{name:9s} 几何与防纵梁干涉校验 "
-            f"(anchor={np.round(clr['hook_table_m'], 3).tolist()}, "
-            f"纵梁最小间隙={clr['min_clearance_mm']:.1f} mm{extra})"
-        )
+    clr = check_frame_beam_clearance(mcfg, tcfg)
+    assert clr["is_clear"], f"table_leg 与纵梁发生干涉：{clr}"
+    wu = mcfg["derived"]["web_up_table"]
+    pn = mcfg["derived"]["palm_normal_table"]
+    assert wu[2] > 0.95, f"table_leg 虎口未水平朝上（pitch=12°）：{wu}"
+    assert pn[1] < -0.95, f"table_leg 掌心未朝向桌腿内侧 -y：{pn}"
+    print(
+        f"[PASS] 3. table_leg 水平握拳几何与防纵梁干涉校验 "
+        f"(anchor={np.round(clr['hook_table_m'], 3).tolist()}, "
+        f"纵梁最小间隙={clr['min_clearance_mm']:.1f} mm, web_z=+{wu[2]:.2f}, palm_y={pn[1]:.2f})"
+    )
 
 
 def test_urdf_fk_ik_and_branch_planning(tcfg: dict, modes: dict) -> dict:
@@ -153,62 +145,46 @@ def test_urdf_fk_ik_and_branch_planning(tcfg: dict, modes: dict) -> dict:
         assert ep < 1e-3 and er < math.radians(0.5), f"{side} FK->IK 往返失败：ep={ep}, er={er}"
         assert np.all(q_sol >= arms[side].lo - 1e-9) and np.all(q_sol <= arms[side].hi + 1e-9)
 
-    # 4b) 双模式 16 起点整链规划（APPROACH -> PREGRASP -> GRASP -> LIFT）
-    # 测试基座站位：默认 base_x = -0.35（离表近端 -0.15 间隙 0.20 m）
-    #   * corner 在 base_z = 0.90 m（稳定带中心，无需下蹲）；
-    #   * crossbeam 在 base_z = 0.82 m（MuJoCo 标定舒适高度）及 0.86 m（策略稳定带下沿）分别汇报。
+    # 4b) 锁定最佳站位（base_x=-0.50, base_z=0.68 m）16 起点整链规划
     T_table = make_T(np.eye(3), tcfg["scene"]["table_world_xyz_m"])
-    bx, by, _ = tcfg["scene"]["base_default_xyz_m"]
+    bx, by, bz_default = tcfg["scene"]["base_default_xyz_m"]
     labels = ["APPROACH", "PREGRASP", "GRASP", "LIFT"]
-    ik_summary = {}
-
-    eval_cases = [
-        ("crossbeam", 0.82, True),   # MuJoCo 标定高度（必须全链 < 10 mm / 3°）
-        ("crossbeam", 0.86, False),  # 策略稳定带下沿诊断对比
-        ("table_leg", 0.86, True),   # 策略稳定带下沿（必须全链 < 10 mm / 3°）
-    ]
-    for mode_name, base_z, must_pass in eval_cases:
-        mcfg = modes[mode_name]
-        poses_w = grasp_poses_in_world(T_table, mcfg, tcfg)
-        T_base_world = inv_T(make_T(np.eye(3), [bx, by, base_z]))
-        seq_base = []
-        for lb in labels:
-            seq_base.append({
-                s: (
-                    (T_base_world @ make_T(poses_w[lb][s][1], poses_w[lb][s][0]))[:3, 3],
-                    (T_base_world @ make_T(poses_w[lb][s][1], poses_w[lb][s][0]))[:3, :3],
-                )
-                for s in ("L", "R")
-            })
-        ch = plan_branch(arms, seq_base, seeds=16, max_iter=80)
-        tol_pos = float(mcfg["reach_tol_pos_m"])
-        tol_rot = math.radians(float(mcfg["reach_tol_rot_deg"]))
-        bad = chain_out_of_reach(ch, labels, tol_pos, tol_rot)
-
-        worst_pos_mm = max(ch[s][i][1] for s in ("L", "R") for i in range(4)) * 1000.0
-        worst_rot_deg = math.degrees(max(ch[s][i][2] for s in ("L", "R") for i in range(4)))
-        min_margin_deg = math.degrees(
-            min(float(arms[s].joint_margins(ch[s][i][0]).min()) for s in ("L", "R") for i in range(4))
-        )
-        # 确认所有解均严格处于物理限位内（余量 ≥ 0.05 rad ≈ 2.86°）
-        assert min_margin_deg >= math.degrees(0.05) - 0.1, f"{mode_name} 关节余量不足：{min_margin_deg:.2f}°"
-        if must_pass:
-            assert len(bad) == 0, f"{mode_name}@{base_z}m 整链规划超阈值：{bad}"
-
-        key = f"{mode_name}@{base_z:.2f}m"
-        ik_summary[key] = {
-            "worst_pos_mm": round(worst_pos_mm, 3),
-            "worst_rot_deg": round(worst_rot_deg, 3),
-            "min_joint_margin_deg": round(min_margin_deg, 2),
-            "out_of_reach": len(bad),
+    mcfg = modes["table_leg"]
+    poses_w = grasp_poses_in_world(T_table, mcfg, tcfg)
+    T_base_world = inv_T(make_T(np.eye(3), [bx, by, bz_default]))
+    seq_base = [
+        {
+            s: (
+                (T_base_world @ make_T(poses_w[lb][s][1], poses_w[lb][s][0]))[:3, 3],
+                (T_base_world @ make_T(poses_w[lb][s][1], poses_w[lb][s][0]))[:3, :3],
+            )
+            for s in ("L", "R")
         }
-        tag = "PASS" if len(bad) == 0 else "INFO"
-        print(
-            f"[{tag}] 4. URDF 16起点整链IK {key:17s} | "
-            f"最坏残差={worst_pos_mm:.2f} mm / {worst_rot_deg:.2f} deg | "
-            f"最小关节物理余量={min_margin_deg:.2f} deg | 超限阶段={len(bad)}"
-        )
-    return ik_summary
+        for lb in labels
+    ]
+    ch = plan_branch(arms, seq_base, seeds=16, max_iter=80)
+    tol_pos = float(mcfg["reach_tol_pos_m"])
+    tol_rot = math.radians(float(mcfg["reach_tol_rot_deg"]))
+    bad = chain_out_of_reach(ch, labels, tol_pos, tol_rot)
+
+    worst_pos_mm = max(ch[s][i][1] for s in ("L", "R") for i in range(4)) * 1000.0
+    worst_rot_deg = math.degrees(max(ch[s][i][2] for s in ("L", "R") for i in range(4)))
+    min_margin_deg = math.degrees(
+        min(float(arms[s].joint_margins(ch[s][i][0]).min()) for s in ("L", "R") for i in range(4))
+    )
+    assert len(bad) == 0, f"table_leg@{bz_default}m 整链规划超阈值：{bad}"
+    assert min_margin_deg >= math.degrees(0.05) - 0.1, f"table_leg 关节余量不足：{min_margin_deg:.2f}°"
+
+    print(
+        f"[PASS] 4. URDF 16起点整链IK table_leg@{bz_default:.2f}m | "
+        f"最坏残差={worst_pos_mm:.2f} mm / {worst_rot_deg:.2f} deg | "
+        f"最小关节物理余量={min_margin_deg:.2f} deg"
+    )
+    return {
+        "worst_pos_mm": round(worst_pos_mm, 3),
+        "worst_rot_deg": round(worst_rot_deg, 3),
+        "min_joint_margin_deg": round(min_margin_deg, 2),
+    }
 
 
 def test_vision_corners_and_pose_filter(tcfg: dict) -> None:
@@ -218,99 +194,96 @@ def test_vision_corners_and_pose_filter(tcfg: dict) -> None:
     total_corners = sum(pts.shape[0] for pts in det.object_points.values())
     assert total_corners == 16
     for tid, pts in det.object_points.items():
-        # 验证边长 = 0.10 m 且位于 z = 0.8005 m 平面
         assert np.allclose(pts[:, 2], 0.8005, atol=1e-6)
         side_len = float(np.linalg.norm(pts[1] - pts[0]))
         assert math.isclose(side_len, 0.10, abs_tol=1e-6), f"tag {tid} 边长错误：{side_len}"
 
-    # 滤波测试：注入 1 帧 15 cm 野值，验证中值滤波将其剔除 + freeze() 后锁死不变
     pf = PoseFilter(window_size=5, ema_alpha=0.5, min_samples=3)
     T_true = make_T(rot_z(0.05), [0.45, 0.0, 0.0])
     rng = np.random.default_rng(1)
     for i in range(5):
         noise_p = rng.normal(0.0, 0.001, 3)
         if i == 2:
-            noise_p = np.array([0.15, -0.10, 0.08])  # 注入大幅野值
+            noise_p = np.array([0.15, -0.10, 0.08])
         T_obs = make_T(rot_z(0.05 + (0.2 if i == 2 else 0.001)), T_true[:3, 3] + noise_p)
-        T_est, st = pf.update(T_obs)
+        T_est, _ = pf.update(T_obs)
     err_mm = float(np.linalg.norm(T_est[:3, 3] - T_true[:3, 3])) * 1000.0
     assert err_mm < 5.0, f"PoseFilter 抗野值失败：误差 {err_mm:.2f} mm"
 
     T_locked = pf.freeze()
     assert pf.is_frozen
-    # 冻结后再塞入完全错误的位姿，输出必须纹丝不动
     T_after, _ = pf.update(make_T(rot_z(1.2), [2.0, 2.0, 1.0]))
     assert np.allclose(T_after, T_locked, atol=1e-12)
     print(f"[PASS] 5. 视觉 4码16角点与 PoseFilter 抗野值/冻结锁姿校验 (野值150mm下滤波误差={err_mm:.2f} mm)")
 
 
-def test_base_adjust_separated_criteria(tcfg: dict, modes: dict) -> None:
-    """检查 6：base_adjust 位置(10 mm)与姿态(3°)判据分离 + 安全高度下限约束。"""
-    # 6a) 显式回归旧版 Bug：15 mm 位置误差 + 0.5° 姿态误差
-    # 旧版 max(0.015, 0.0087) <= max(0.010, 0.0524) 会错误返回 True！
+def test_base_adjust_and_online_height(tcfg: dict, modes: dict) -> None:
+    """检查 6：base_adjust 判据分离 + 任意初始站高在线收敛到同一 target_base_z = 0.680 m。"""
     assert not is_pose_reachable(0.015, math.radians(0.5), REACH_TOL_POS_M, REACH_TOL_ROT_RAD)
-    # 5 mm 位置误差 + 4.0° 姿态误差也必须返回 False
     assert not is_pose_reachable(0.005, math.radians(4.0), REACH_TOL_POS_M, REACH_TOL_ROT_RAD)
-    # 8 mm + 2.5° 才返回 True
     assert is_pose_reachable(0.008, math.radians(2.5), REACH_TOL_POS_M, REACH_TOL_ROT_RAD)
 
-    # 6b) 完整调用 compute_base_adjustment，校验 8 个标准键名与 min_safe_z = 0.86 m 约束
+    T_table = make_T(np.eye(3), tcfg["scene"]["table_world_xyz_m"])
+    bx, by, _ = tcfg["scene"]["base_default_xyz_m"]
+    targets = []
+    for z_init in (0.68, 0.95, 1.00):
+        T_base = make_T(np.eye(3), [bx, by, z_init])
+        T_base_table = inv_T(T_base) @ T_table
+        info = compute_online_target_base_z(z_init, T_base_table, modes["table_leg"], tcfg, T_world_base=T_base)
+        assert info["online_computed"] is True
+        targets.append(info["target_base_z_m"])
+    assert max(targets) - min(targets) < 1e-6, f"不同初始高度收敛不一致：{targets}"
+    assert math.isclose(targets[0], 0.680, abs_tol=1e-3), f"预期 0.680 m，实际 {targets[0]}"
+
     urdf = URDFModel.load(DEFAULT_URDF)
     arms = {s: ArmIK(urdf, s, HOME_POSTURE) for s in ("L", "R")}
-    T_table = make_T(np.eye(3), tcfg["scene"]["table_world_xyz_m"])
-    T_base = make_T(np.eye(3), tcfg["scene"]["base_default_xyz_m"])
-
-    adj_cn = compute_base_adjustment(arms, T_table, T_base, modes["table_leg"], tcfg, seeds=8)
-    required_keys = {
-        "dx", "dy", "dz", "dyaw", "need_adjust", "residual_m", "residual_now_m", "dz_vision_m"
-    }
-    assert required_keys.issubset(adj_cn.keys())
-    assert adj_cn["target_base_z_m"] >= 0.86 - 1e-6
-    assert adj_cn["reachable"] is True
-
-    adj_cb = compute_base_adjustment(arms, T_table, T_base, modes["crossbeam"], tcfg, seeds=8, min_safe_z=0.86)
-    assert adj_cb["target_base_z_m"] >= 0.86 - 1e-6  # 安全高度下限生效，不会压到 0.86 以下
-    print(f"[PASS] 6. base_adjust 判据分离与安全下限校验 | table_leg: {format_adjustment(adj_cn)}")
+    T_base_opt = make_T(np.eye(3), tcfg["scene"]["base_default_xyz_m"])
+    adj = compute_base_adjustment(arms, T_table, T_base_opt, modes["table_leg"], tcfg, seeds=8, min_safe_z=0.66)
+    assert adj["reachable"] is True
+    print(f"[PASS] 6. base_adjust 与在线算高校验 (0.68/0.95/1.00m -> target_base_z={targets[0]:.3f} m | {format_adjustment(adj)})")
 
 
-def test_safety_logger_and_compare() -> None:
-    """检查 7：SafetyLogger 5 项防断指指标导出 + compare.py 生成并排对比报告。"""
+def test_safety_logger_and_engineai_pack() -> None:
+    """检查 7：SafetyLogger 5 项防断指指标导出 + 众擎 50 DOF JointCommand 打包协议校验。"""
     with tempfile.TemporaryDirectory() as tmp:
         tmp_dir = Path(tmp)
-        for mode, hook, palm_fn, fing_fn, fing_ft, f_torq_peak, w_torq_peak, bz in (
-            ("crossbeam", ("INDEX", "MIDDLE"), 0.2, 11.0, 4.2, 0.92, 3.1, 0.86),
-            ("table_leg", ("PALM", "THUMB", "INDEX", "MIDDLE"), 18.5, 4.5, 1.1, 0.42, 2.4, 0.90),
-        ):
-            logger = SafetyLogger(mode=mode, hook_fingers=hook)
-            # 模拟 LIFT (2 s) + HOLD (12 s)，共 140 采样点
-            for i in range(140):
-                t = i * 0.1
-                state = "LIFT" if i < 20 else "HOLD"
-                imp = 1.15 if i == 10 else 1.0  # 起抬瞬间冲击
-                f_torq = {j: f_torq_peak * 0.6 for j in HAND_L + HAND_R}
-                f_torq["J23_INDEX_BASE_L"] = min(1.08, f_torq_peak * imp)
-                w_torq = {j: w_torq_peak * 0.7 for j in WRIST_JOINTS}
-                w_torq["J18_WRIST_PITCH_L"] = w_torq_peak * imp
-                contacts = {
-                    s: {
-                        "THUMB": (2.0, 0.5),
-                        "INDEX": (fing_fn, fing_ft),
-                        "MIDDLE": (fing_fn * 0.95, fing_ft * 0.9),
-                        "PALM": (palm_fn, 0.8 if palm_fn > 1.0 else 0.1),
-                    }
-                    for s in ("L", "R")
+        logger = SafetyLogger(mode="table_leg", hook_fingers=("THUMB", "INDEX", "MIDDLE"))
+        for i in range(140):
+            t = i * 0.1
+            state = "LIFT" if i < 20 else "HOLD"
+            f_torq = {j: 0.45 for j in HAND_L + HAND_R}
+            f_torq["J23_INDEX_BASE_L"] = 0.95
+            w_torq = {j: 2.4 for j in WRIST_JOINTS}
+            w_torq["J18_WRIST_PITCH_L"] = 4.5
+            contacts = {
+                s: {
+                    "THUMB": (8.0, 1.0),
+                    "INDEX": (10.0, 1.2),
+                    "MIDDLE": (9.5, 1.1),
+                    "PALM": (0.0, 0.0),
                 }
-                rise = 0.04 * min(1.0, i / 20.0)
-                drift = 0.002 * ((i - 20) / 120.0) if i >= 20 else 0.0
-                T_tab = make_T(np.eye(3), [0.45 + drift, 0.0, rise])
-                logger.record(t, state, f_torq, w_torq, contacts, T_tab, bz)
-            out_json = logger.export_json(tmp_dir)
-            assert out_json.exists()
+                for s in ("L", "R")
+            }
+            rise = 0.04 * min(1.0, i / 20.0)
+            drift = 0.001 * ((i - 20) / 120.0) if i >= 20 else 0.0
+            T_tab = make_T(np.eye(3), [0.45 + drift, 0.0, rise])
+            logger.record(t, state, f_torq, w_torq, contacts, T_tab, 0.72)
+        out_json = logger.export_json(tmp_dir)
+        assert out_json.exists()
+        summary = logger.summarize()
+        assert summary["active_work_within_limits"] is True
 
-        md, report_path = run_compare(tmp_dir)
-        assert report_path.exists()
-        assert "crossbeam" in md and "table_leg" in md and "1.1 N·m" in md and "5.0 N·m" in md
-        print(f"[PASS] 7. SafetyLogger 5 项防断指指标与 compare.py 对比报告生成校验 (report={report_path.name})")
+    joint_order = ["J00_HIP_PITCH_L", "J03_KNEE_PITCH_L", "J13_SHOULDER_PITCH_L", "J18_WRIST_PITCH_L", "J23_INDEX_BASE_L"]
+    payload = pack_engineai_joint_command_payload(
+        joint_order=joint_order,
+        targets_rad={"J03_KNEE_PITCH_L": math.radians(-15.0), "J13_SHOULDER_PITCH_L": 0.4, "J23_INDEX_BASE_L": -0.8},
+        seq=7,
+    )
+    assert payload["seq"] == 7 and len(payload["position"]) == 5
+    # 外层下肢硬限位：膝关节严禁反屈（-15° 自动裁剪至 ≥ 0°）
+    assert payload["position"][1] >= 0.0 - 1e-9
+    assert payload["stiffness"][2] == 120.0 and payload["stiffness"][4] == 15.0
+    print("[PASS] 7. SafetyLogger 指标导出与众擎 ROS 2 JointCommand 打包/膝限位校验")
 
 
 def main() -> None:
@@ -322,8 +295,8 @@ def main() -> None:
     test_grasp_geometry_and_clearance(tcfg, modes)
     test_urdf_fk_ik_and_branch_planning(tcfg, modes)
     test_vision_corners_and_pose_filter(tcfg)
-    test_base_adjust_separated_criteria(tcfg, modes)
-    test_safety_logger_and_compare()
+    test_base_adjust_and_online_height(tcfg, modes)
+    test_safety_logger_and_engineai_pack()
     print("=" * 72)
     print("ALL OFFLINE SELF-TESTS PASSED!")
     print("=" * 72)

@@ -3,8 +3,8 @@
 模块职责：
   1. 读取 `configs/table_params.yaml`，根据原始量动态计算所有派生桌子几何量
      （桌板底面、横梁/纵梁包络区间、桌腿中心、总质量等），避免换桌时遗漏联动项；
-  2. 读取 `configs/grasp_modes.yaml`，结合桌子几何与手部几何动态计算 `crossbeam` 与
-     `table_leg` 两套抓取模式的腕部旋转矩阵、抓取锚点（桌子系）以及闭合关节角；
+  2. 读取 `configs/grasp_modes.yaml`，结合桌子几何与手部几何动态计算 `table_leg`
+     抓取模式的腕部旋转矩阵、抓取锚点（桌子系）以及闭合关节角；
   3. 提供 `wrist_pose_in_table()` 与 `grasp_poses_in_world()`（含右手 `MIRROR_Y` 镜像），
      作为全包唯一的抓取位姿生成入口；
   4. 提供 `check_frame_beam_clearance()`，定量检查抓取点与新增纵梁 `FrameBeamFront/Back`
@@ -30,13 +30,6 @@ WORKSPACE_ROOT = PKG_ROOT.parent
 DEFAULT_TABLE_YAML = PKG_ROOT / "configs" / "table_params.yaml"
 DEFAULT_MODES_YAML = PKG_ROOT / "configs" / "grasp_modes.yaml"
 DEFAULT_URDF = WORKSPACE_ROOT / "t800pro_43dof" / "urdf" / "serial_t800pro.urdf"
-
-# crossbeam 基准手腕姿态（桌子系）：掌心(-y)正对桌端面(+x)，手指(-z)竖直朝下(-z)，食指侧(+x)朝 +y
-_NOMINAL_END_ROT = np.array([
-    [0.0, -1.0, 0.0],
-    [1.0,  0.0, 0.0],
-    [0.0,  0.0, 1.0],
-], dtype=float)
 
 # table_leg 基准手腕姿态（桌子系）：腕系 +x(虎口/拇指侧)->+z(朝上)，掌心(-y)->-y(朝桌内)，
 # 手指(-z)->+x(水平向前伸向圆柱桌腿)，左右手经 MIRROR_Y 后完全对称包握近端两根桌腿。
@@ -102,58 +95,11 @@ def _compute_mode_derived(mode_name: str, raw: dict, table_cfg: dict) -> dict:
     m = copy.deepcopy(raw)
     m["name"] = mode_name
     t = table_cfg["table"]
-    hg = table_cfg["hand_geometry"]
-
-    index_base = np.asarray(hg["index_base_wrist_m"], dtype=float)
-    middle_base = np.asarray(hg["middle_base_wrist_m"], dtype=float)
-    finger_tip_r = float(hg["finger_tip_radius_m"])
-    palm_half_t = float(hg["palm_half_thickness_m"])
-
     anchor_type = str(m["anchor_type"])
     orient = m["orientation"]
 
-    if anchor_type == "index_pip":
-        # crossbeam 构型：掌心正对桌端面，自动计算 roll 抹平食指与中指高度差
-        yaw = math.radians(float(orient.get("yaw_deg", 0.0)))
-        tilt = math.radians(float(orient["tilt_deg"]))
-        if orient.get("auto_level_roll", True):
-            roll = float(math.atan2(middle_base[2] - index_base[2], -(middle_base[0] - index_base[0])))
-        else:
-            roll = math.radians(float(orient.get("roll_deg", 0.0)))
-        rot = rot_z(yaw) @ rot_y(-tilt) @ rot_x(roll) @ _NOMINAL_END_ROT
-
-        # 远节水平总弯曲角 T = atan2(cos(roll), tan(tilt))，按 0.6/0.4 分配给根/尖关节
-        total_curl = float(math.atan2(math.cos(roll), math.tan(tilt)))
-        fc = m["finger_close_raw"]
-        idx_base = float(fc.get("index_base_ratio", 0.6)) * total_curl
-        idx_tip = float(fc.get("index_tip_ratio", 0.4)) * total_curl
-        finger_close = np.array([
-            float(fc["thumb_base"]), float(fc["thumb_mid"]), float(fc.get("thumb_tip", 0.0)),
-            idx_base, idx_tip, idx_base, idx_tip,
-        ], dtype=float)
-
-        # 食指 PIP 关节在桌子系下的抓取点
-        anchor = m["anchor_raw"]
-        hx = float(t["half_xyz_m"][0])
-        hook_x = -(hx - float(anchor["end_inset_x_m"]))
-        hook_y = float(anchor["y_m"])
-        hook_z = float(t["crossbeam"]["bottom_z_m"]) - finger_tip_r - float(anchor["clearance_z_m"])
-
-        m["derived"] = {
-            "yaw_rad": yaw,
-            "tilt_rad": tilt,
-            "roll_rad": roll,
-            "rot": rot,
-            "total_curl_rad": total_curl,
-            "index_base_curl_rad": idx_base,
-            "index_tip_curl_rad": idx_tip,
-            "finger_open": np.asarray(m["finger_open"], dtype=float),
-            "finger_close": finger_close,
-            "hook_table_m": np.array([hook_x, hook_y, hook_z], dtype=float),
-        }
-
-    elif anchor_type == "leg_wrap":
-        # table_leg 构型：双手从正前方(-x)水平直推，虎口对准近端圆柱桌腿并紧贴横梁/纵梁底面下方
+    if anchor_type == "leg_wrap":
+        # table_leg 构型：双手水平包握近端圆柱桌腿并紧贴横梁/纵梁底面下方
         yaw = math.radians(float(orient.get("yaw_deg", 0.0)))
         pitch = math.radians(float(orient.get("pitch_deg", 0.0)))
         roll = math.radians(float(orient.get("roll_deg", 0.0)))
@@ -219,25 +165,13 @@ def wrist_pose_in_table(rise=0.0, mode_cfg: dict | None = None, table_cfg: dict 
     if table_cfg is None:
         table_cfg = load_table_config()
     if mode_cfg is None:
-        mode_cfg = load_grasp_modes(table_cfg=table_cfg)["crossbeam"]
+        mode_cfg = load_grasp_modes(table_cfg=table_cfg)["table_leg"]
 
     d = mode_cfg["derived"]
     rot = d["rot"]
     hg = table_cfg["hand_geometry"]
 
-    if mode_cfg["anchor_type"] == "index_pip":
-        # 食指根 + 旋转后的近节向量 = 腕系下 PIP 关节位置
-        index_base = np.asarray(hg["index_base_wrist_m"], dtype=float)
-        index_prox = np.asarray(hg["index_proximal_m"], dtype=float)
-        angle = -float(d["index_base_curl_rad"])  # 左手闭合为负角
-        c, s = math.cos(angle), math.sin(angle)
-        prox_rot = np.array([
-            index_prox[0],
-            index_prox[1] * c - index_prox[2] * s,
-            index_prox[1] * s + index_prox[2] * c,
-        ])
-        wrist_p = d["hook_table_m"] - rot @ (index_base + prox_rot)
-    elif mode_cfg["anchor_type"] == "leg_wrap":
+    if mode_cfg["anchor_type"] == "leg_wrap":
         # 掌心/虎口包握中心 -> 反推手腕原点
         palm_local = np.asarray(hg["palm_support_wrist_m"], dtype=float)
         wrist_p = d["hook_table_m"] - rot @ palm_local
