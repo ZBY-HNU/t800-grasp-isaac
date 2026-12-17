@@ -50,11 +50,31 @@ export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
 export LD_LIBRARY_PATH=/root/venvs/isaacsim/lib/python3.12/site-packages/isaacsim/exts/isaacsim.ros2.core/jazzy/lib:$LD_LIBRARY_PATH
 python -m t800_grasp.run_grasp --backend engineai_ros2 --mode table_leg --init-stand-z 1.00 --hold-seconds 12
 
-# ⑥ 真机直连模式（需先在真机工控机 source engineai_ros2_workspace/install/setup.bash）
+# ⑥ 真机纯上肢调试模式（配合众擎自带 lower_body_balance 站立平衡 + 垫高桌子约 25~30 cm）
+#    先切真机到 lower_body_balance（手柄 [LB, CROSS_X_DOWN] 或 /motion/set_motion_state），挂好龙门架！
+#    6a. 第一步（最安全）：无桌空跑校验（拿打印的二维码纸对着相机，0.3 倍慢速 + 0.5 倍柔顺刚度，只伸手不夹紧）
 ROS_DOMAIN_ID=69 RMW_IMPLEMENTATION=rmw_cyclonedds_cpp \
-  python -m t800_grasp.run_grasp --backend engineai_ros2 --real-time --mode table_leg --hold-seconds 12
+  python -m t800_grasp.run_grasp --backend engineai_ros2 --real-time --upper-body-only --dry-run \
+    --speed 0.3 --gain-scale 0.5 --camera-topic /camera/cam_head/color/image_raw --camera-info-topic /camera/cam_head/color/camera_info
 
-# ⑦ 纯 Python 离线自检（不启 Isaac Sim，15 秒）
+#    6b. 第二步：垫高桌子后纯上肢抓桌腿（只抓稳保持 12 s 不抬桌，走 /motion/joint_override_command 绝不碰下肢）
+ROS_DOMAIN_ID=69 RMW_IMPLEMENTATION=rmw_cyclonedds_cpp \
+  python -m t800_grasp.run_grasp --backend engineai_ros2 --real-time --upper-body-only \
+    --speed 0.4 --gain-scale 0.6 --hold-seconds 12 \
+    --camera-topic /camera/cam_head/color/image_raw --camera-info-topic /camera/cam_head/color/camera_info
+
+#    6c. 第三步（可选）：抓稳后尝试纯上肢微抬（加 --lift-plan A，下肢依然保持站立不动）
+ROS_DOMAIN_ID=69 RMW_IMPLEMENTATION=rmw_cyclonedds_cpp \
+  python -m t800_grasp.run_grasp --backend engineai_ros2 --real-time --upper-body-only --lift-plan A \
+    --speed 0.4 --gain-scale 0.8 --hold-seconds 12
+
+# ⑦ 仿真预演“垫高桌子 +0.30m + 站立 0.98m + 纯上肢覆盖控制（JointOverrideCommand）”
+# 终端 A（仿真桥：动态站立 0.98m + 桌子整体垫高 0.30m）
+python -m t800_grasp.adapters.isaac_engineai_bridge --leg-mode policy --init-stand-z 0.98 --table-elevate-m 0.30
+# 终端 B（纯上肢控制器：走 /motion/joint_override_command，只抓稳不蹲不抬）
+python -m t800_grasp.run_grasp --backend engineai_ros2 --upper-body-only --init-stand-z 0.98 --hold-seconds 12
+
+# ⑧ 纯 Python 离线自检（不启 Isaac Sim，15 秒）
 python -m t800_grasp.tests.test_offline
 ```
 
@@ -86,13 +106,25 @@ nvidia-smi
 | --- | --- | --- |
 | `--mode` | `table_leg` | 抓取方式：水平包握桌腿（默认锁定） |
 | `--leg-mode` | `ik` / `policy` | `ik` = 固定骨盆+运动学下蹲（调上肢/任意高度）；`policy` = 动态下肢策略 |
-| `--backend` | `isaac` / `engineai_ros2` | 单进程 Isaac 仿真 / 众擎官方 ROS 2 `JointCommand` 双进程在环或真机后端 |
+| `--backend` | `isaac` / `engineai_ros2` | 单进程 Isaac 仿真 / 众擎官方 ROS 2 双进程在环或真机后端 |
+| `--upper-body-only` | 开关 | **纯上肢调试模式**：跳过下肢下蹲、走 `/motion/joint_override_command` 绝不发下肢指令，默认只抓稳不抬 |
+| `--lift-plan` | `none` / `A` / `B` | 抬升方式：`none`（只抓不抬，纯上肢默认）/ `A`（纯上肢微抬）/ `B`（下肢起身抬桌，全身默认） |
+| `--dry-run` | 开关 | **无桌空跑校验**：跑视觉+IK+慢速伸手预览，不夹紧不抬桌 |
+| `--cmd-mode` | `auto` / `override` / `joint_command` | 众擎 ROS 2 指令话题模式：`auto` 在纯上肢下自动用 `/motion/joint_override_command` |
+| `--gain-scale` | `1.0` | 众擎 ROS 2 上肢刚度/阻尼缩放（首次上真机推荐 `0.5`） |
+| `--camera-topic` / `--camera-info-topic` | `/camera/left/...` | 真机头部相机 RGB 与内参话题名（可按实机话题覆盖） |
+| `--override-topic` | `/motion/joint_override_command` | 众擎上肢覆盖控制话题名（`--cmd-mode override` / 纯上肢模式使用） |
+| `--use-yaml-camera-info` | 开关 | 若真机不发布 `camera_info`，直接使用 `table_params.yaml` 内参 |
+| `--table-elevate-m` | `0.0` | 仅仿真有效：运行时把桌子垫高 N 米（如 `0.30` 模拟真机垫高桌子，零改 USD） |
 | `--real-time` | 开关 | 仅 `--backend engineai_ros2` 有效：切为真机 100 Hz 挂钟实时模式 |
 | `--base-x` / `--base-y` | `-0.50` / `0.0` | 机器人固定站位 X/Y（m） |
-| `--init-stand-z` | `0.68` | 初始骨盆站高（m），可改 `0.95` / `1.00` 测试在线算高收敛 |
-| `--hold-seconds` | `12.0` | 抬起后保持监控时长（s） |
-| `--speed` | `1.0` | 上肢动作速度倍率（如 `0.5` 慢放观察） |
+| `--init-stand-z` | `0.68`（真机纯上肢默认 `1.00`） | 初始骨盆站高（m），可改 `0.95` / `0.98` / `1.00` |
+| `--hold-seconds` | `12.0` | 抓稳/抬起后的保持监控时长（s） |
+| `--speed` | `1.0` | 上肢动作速度倍率（如 `0.3`～`0.5` 慢放观察） |
 | `--headless` | 开关 | 无界面模式（只跑物理与保存截图/指标） |
+| `--verify-frames-dir` | `t800_grasp/outputs/verify_frames` | 5 张核查截图输出目录 |
+| `--output-dir` | `t800_grasp/outputs` | 安全审计指标 JSON 输出目录 |
+| `--table-yaml` / `--modes-yaml` | `configs/*.yaml` | 指定自定义桌子/模式配置文件路径 |
 
 ---
 
@@ -103,7 +135,8 @@ nvidia-smi
 | --- | --- |
 | `baseline-v1.0-horiz-table-leg` | 首次定型的水平包握桌腿（食指位于横梁下 `beam_clearance_z=0.055`，外层下肢限位，SDK 适配） |
 | `baseline-v1.1-z-converged` | 加入两段式柔顺起抬 + 低视角高度细调，`0.68 / 0.95 / 1.00 m` 三组初始高度全部 `success=True` (`CAUTION`)，含 `12_14baseline.md` |
-| **`baseline-v1.2-sdk-sim-loop`（当前推荐）** | 在 v1.1 基础上完成**众擎官方 ROS 2 SDK 双进程仿真在环验收**（`--backend engineai_ros2` + `isaac_engineai_bridge.py`）、精简旧分支代码，并附《算法说明.md》与《新窗口交接提示词.md》 |
+| `baseline-v1.2-sdk-sim-loop` | 在 v1.1 基础上完成**众擎官方 ROS 2 SDK 双进程仿真在环验收**（`--backend engineai_ros2` + `isaac_engineai_bridge.py`）、精简旧分支代码，并附《算法说明.md》与《新窗口交接提示词.md》 |
+| **`baseline-v1.3-upper-real-pd-gc`（当前推荐）** | 真机纯上肢调试基线：默认全栈官方实机 PD（`120/30/20 N·m/rad`）+ `500 Hz` + 真实手指摩擦（`0.50/0.40`）+ URDF 解析重力补偿前馈 + 43-DoF `/motion/joint_override_command` + 真双侧对向触觉闭环 + `beam_clearance_z=0.036`（虎口紧贴横梁正下方，落地桌深蹲放宽至 `0.699 m`） |
 
 ### 在终端切换到某一个版本并运行
 ```bash

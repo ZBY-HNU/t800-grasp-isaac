@@ -21,7 +21,11 @@ from pathlib import Path
 
 import numpy as np
 
-from ..adapters.engineai_ros2_env import pack_engineai_joint_command_payload
+from ..adapters.engineai_ros2_env import (
+    get_movable_joint_order,
+    pack_engineai_joint_command_payload,
+    pack_engineai_override_command_payload,
+)
 from ..core.base_adjust import (
     REACH_TOL_POS_M,
     REACH_TOL_ROT_RAD,
@@ -232,8 +236,11 @@ def test_base_adjust_and_online_height(tcfg: dict, modes: dict) -> None:
         info = compute_online_target_base_z(z_init, T_base_table, modes["table_leg"], tcfg, T_world_base=T_base)
         assert info["online_computed"] is True
         targets.append(info["target_base_z_m"])
+    expected_z = float(modes["table_leg"]["derived"]["hook_table_m"][2]) + float(
+        modes["table_leg"].get("optimal_base_minus_grasp_z_m", -0.005)
+    )
     assert max(targets) - min(targets) < 1e-6, f"不同初始高度收敛不一致：{targets}"
-    assert math.isclose(targets[0], 0.680, abs_tol=1e-3), f"预期 0.680 m，实际 {targets[0]}"
+    assert math.isclose(targets[0], expected_z, abs_tol=1e-3), f"预期 {expected_z:.3f} m，实际 {targets[0]}"
 
     urdf = URDFModel.load(DEFAULT_URDF)
     arms = {s: ArmIK(urdf, s, HOME_POSTURE) for s in ("L", "R")}
@@ -280,10 +287,57 @@ def test_safety_logger_and_engineai_pack() -> None:
         seq=7,
     )
     assert payload["seq"] == 7 and len(payload["position"]) == 5
-    # 外层下肢硬限位：膝关节严禁反屈（-15° 自动裁剪至 ≥ 0°）
+    assert len(payload["torque"]) == 5 and len(payload["feed_forward_torque"]) == 5
+    # 外层下肢硬限位：膝关节严禁反屈（-15° 自动裁剪至 ≥ 0°），且增益对齐官方 t800pro/pd_joint_test.yaml
     assert payload["position"][1] >= 0.0 - 1e-9
-    assert payload["stiffness"][2] == 120.0 and payload["stiffness"][4] == 15.0
-    print("[PASS] 7. SafetyLogger 指标导出与众擎 ROS 2 JointCommand 打包/膝限位校验")
+    assert payload["stiffness"][2] == 120.0 and payload["stiffness"][4] == 20.0
+    assert math.isclose(payload["damping"][4], 0.30, abs_tol=1e-6)
+
+    # 校验 43-DoF 可动关节索引严格对齐真机 J00..J42（过滤 fixed 关节，防止索引偏移 +2）
+    urdf = URDFModel.load(DEFAULT_URDF)
+    movable = get_movable_joint_order(urdf)
+    assert len(movable) == 43, f"T800 Pro 可动关节数应为 43，实际 {len(movable)}"
+    assert movable[0] == "J00_HIP_PITCH_L" and movable[12] == "J12_TORSO_YAW" and movable[42] == "J42_HEAD_YAW"
+
+    # 校验纯上肢覆盖指令（JointOverrideCommand）绝不包含下肢 0..11 且支持 gain_scale
+    ov = pack_engineai_override_command_payload(
+        joint_order=movable,
+        targets_rad={"J03_KNEE_PITCH_L": 0.5, "J12_TORSO_YAW": 0.05, "J13_SHOULDER_PITCH_L": 0.4, "J23_INDEX_BASE_L": -0.8},
+        seq=9,
+        gain_scale=0.5,
+    )
+    assert ov["seq"] == 9 and ov["mode"] == "override" and math.isclose(ov["weight"], 1.0, abs_tol=1e-6)
+    assert len(ov["torque"]) == len(ov["joint_indices"])
+    assert ov["joint_indices"] == [12, 13, 23], f"上肢索引错位或混入下肢：{ov['joint_indices']}"
+    assert all(i >= 12 for i in ov["joint_indices"])
+    assert math.isclose(ov["stiffness"][1], 60.0, abs_tol=1e-6)  # 120 * 0.5
+    assert math.isclose(ov["stiffness"][2], 10.0, abs_tol=1e-6)  # 20 * 0.5 (官方 t800pro 手指 kp=20)
+
+    # 校验“垫高桌子 +0.30m + 站立 0.98m 不下蹲”场景下 16 起点上肢 IK 100% 可达
+    tcfg = load_table_config()
+    modes = load_grasp_modes(table_cfg=tcfg)
+    arms = {s: ArmIK(urdf, s, HOME_POSTURE) for s in ("L", "R")}
+    tx, ty, tz = tcfg["scene"]["table_world_xyz_m"]
+    T_table_elev = make_T(np.eye(3), [tx, ty, tz + 0.30])
+    T_base_stand = make_T(np.eye(3), [-0.50, 0.0, 0.98])
+    poses_w = grasp_poses_in_world(T_table_elev, modes["table_leg"], tcfg)
+    labels = ["APPROACH", "PREGRASP", "GRASP", "LIFT"]
+    T_b_w = inv_T(T_base_stand)
+    seq_base = [
+        {
+            s: (
+                (T_b_w @ make_T(poses_w[lb][s][1], poses_w[lb][s][0]))[:3, 3],
+                (T_b_w @ make_T(poses_w[lb][s][1], poses_w[lb][s][0]))[:3, :3],
+            )
+            for s in ("L", "R")
+        }
+        for lb in labels
+    ]
+    ch_elev = plan_branch(arms, seq_base, seeds=16, max_iter=80)
+    bad_elev = chain_out_of_reach(ch_elev, labels, float(modes["table_leg"]["reach_tol_pos_m"]), math.radians(float(modes["table_leg"]["reach_tol_rot_deg"])))
+    assert len(bad_elev) == 0, f"垫高桌子+0.30m 站立 0.98m 不可达：{bad_elev}"
+
+    print("[PASS] 7. SafetyLogger、43-DoF JointCommand/JointOverrideCommand 打包与垫高桌子站立可达校验")
 
 
 def main() -> None:

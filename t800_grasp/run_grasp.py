@@ -55,8 +55,28 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--speed", type=float, default=1.0,
                         help="上肢动作速度倍率（如 0.3 为 0.3 倍慢动作便于观察）")
     parser.add_argument("--headless", action="store_true", help="无界面模式运行")
+    parser.add_argument("--upper-body-only", action="store_true",
+                        help="纯上肢调试模式：跳过下肢下蹲、不发下肢指令（真机配合众擎 lower_body_balance 站立平衡，默认只抓稳不抬）")
+    parser.add_argument("--lift-plan", choices=("none", "A", "B"), default=None,
+                        help="抬升方式：none=只抓稳保持不抬（--upper-body-only 默认），A=纯上肢微抬（下肢不动），B=锁双臂+下肢起身（全身默认）")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="无桌空跑安全校验模式：执行视觉+在线IK+慢速伸手到 GRASP 预览后停止，不夹紧不抬桌")
     parser.add_argument("--real-time", action="store_true",
                         help="仅 --backend engineai_ros2 有效：切为真机 100 Hz 挂钟实时模式（默认 sim_sync 逐拍握手）")
+    parser.add_argument("--cmd-mode", choices=("auto", "override", "joint_command"), default="auto",
+                        help="仅 --backend engineai_ros2 有效：auto（纯上肢自动走 /motion/joint_override_command，全身走 /hardware/joint_command）")
+    parser.add_argument("--gain-scale", type=float, default=1.0,
+                        help="仅 --backend engineai_ros2 有效：上肢刚度/阻尼缩放（首次真机测试推荐 0.5）")
+    parser.add_argument("--camera-topic", default="/camera/left/image_raw",
+                        help="仅 --backend engineai_ros2 有效：头部相机 RGB 话题名（如 /camera/cam_head/color/image_raw）")
+    parser.add_argument("--camera-info-topic", default="/camera/left/camera_info",
+                        help="仅 --backend engineai_ros2 有效：头部相机内参话题名")
+    parser.add_argument("--override-topic", default="/motion/joint_override_command",
+                        help="仅 --backend engineai_ros2 有效：上肢覆盖控制话题名")
+    parser.add_argument("--use-yaml-camera-info", action="store_true",
+                        help="仅 --backend engineai_ros2 有效：不等待 camera_info 话题，直接使用 table_params.yaml 内参")
+    parser.add_argument("--table-elevate-m", type=float, default=0.0,
+                        help="仅 --backend isaac 有效：运行时把仿真桌子整体垫高 N 米（如 0.30 模拟真机垫高桌子，零修改原 USD）")
     parser.add_argument("--table-yaml", default=str(DEFAULT_TABLE_YAML), help="桌子与标签配置文件路径")
     parser.add_argument("--modes-yaml", default=str(DEFAULT_MODES_YAML), help="抓取模式配置文件路径")
     parser.add_argument("--output-dir", default=str(PKG_ROOT / "outputs"), help="安全审计 JSON 输出目录")
@@ -76,7 +96,9 @@ def main() -> None:
         float(args.base_y) if args.base_y is not None else float(default_xyz[1]),
     )
 
-    init_z = float(args.init_stand_z) if args.init_stand_z is not None else float(default_xyz[2])
+    init_z = float(args.init_stand_z) if args.init_stand_z is not None else (
+        1.00 if (args.upper_body_only and args.real_time) else float(default_xyz[2])
+    )
     if args.backend == "engineai_ros2":
         from .adapters.engineai_ros2_env import EngineAIRos2Env
         env = EngineAIRos2Env(
@@ -84,6 +106,13 @@ def main() -> None:
             urdf=urdf,
             fixed_lower_z=init_z,
             sim_sync=(not args.real_time),
+            upper_body_only=args.upper_body_only,
+            cmd_mode=args.cmd_mode,
+            gain_scale=args.gain_scale,
+            camera_topic=args.camera_topic,
+            camera_info_topic=args.camera_info_topic,
+            override_topic=args.override_topic,
+            use_yaml_camera_info=args.use_yaml_camera_info,
         )
     else:
         # 延迟导入 Isaac 适配层，保持本文件静态检查时不强绑定 isaacsim
@@ -94,11 +123,15 @@ def main() -> None:
             leg_mode=args.leg_mode,
             base_xy=base_xy,
             squat_height=init_z,
+            table_elevate_m=args.table_elevate_m,
             headless=args.headless,
         )
     try:
         fsm_cfg = FSMConfig(
             mode=args.mode,
+            lift_plan=args.lift_plan,
+            upper_body_only=args.upper_body_only,
+            dry_run=args.dry_run,
             hold_seconds=args.hold_seconds,
             speed=args.speed,
             output_dir=Path(args.output_dir),

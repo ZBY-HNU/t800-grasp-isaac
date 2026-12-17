@@ -31,6 +31,7 @@ from .engineai_ros2_env import (
     TOPIC_HEAD_CAMERA_INFO,
     TOPIC_HEAD_CAMERA_REQUEST,
     TOPIC_JOINT_COMMAND,
+    TOPIC_JOINT_OVERRIDE,
     TOPIC_JOINT_STATE,
     TOPIC_LOWER_CMD,
     TOPIC_LOWER_STATUS,
@@ -39,8 +40,10 @@ from .engineai_ros2_env import (
     TOPIC_SIM_VERIFY_ACK,
     TOPIC_SIM_VERIFY_CMD,
     ensure_ros2_python_path,
+    get_movable_joint_order,
 )
 from .isaac_env import IsaacGraspEnv
+from .lower_body_bridge import LEG_SAFE_LIMITS_DEG
 from ..core.config_loader import DEFAULT_TABLE_YAML, load_table_config
 from ..core.kinematics_ik import URDFModel
 
@@ -85,6 +88,9 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--base-x", type=float, default=None, help="初始基座 X（m）")
     p.add_argument("--base-y", type=float, default=None, help="初始基座 Y（m）")
     p.add_argument("--init-stand-z", type=float, default=None, help="初始站高（m，默认读取 table_params.yaml）")
+    p.add_argument("--table-elevate-m", type=float, default=0.0, help="运行时将桌子整体垫高的高度（m，如 0.30 模拟真机垫高桌子）")
+    p.add_argument("--physics-hz", type=int, default=500, help="底层 PhysX PD 内环频率（Hz，默认 500 Hz 对齐众擎真机/官方 MuJoCo）")
+    p.add_argument("--legacy-isaac-pd", action="store_true", help="回退到旧版 Isaac 硬编码 PD（默认启用官方 SI->USD 单位换算 PD）")
     p.add_argument("--headless", action="store_true", help="无界面模式运行仿真桥")
     p.add_argument("--table-yaml", default=str(DEFAULT_TABLE_YAML), help="桌子配置文件路径")
     p.add_argument("--record-video", default=None, help="可选：录制 10 fps 双视角 H.264 MP4 视频路径")
@@ -106,14 +112,20 @@ class IsaacEngineAIBridge:
         )
         init_z = float(args.init_stand_z) if args.init_stand_z is not None else float(default_xyz[2])
 
-        # 1) 先启动 Isaac Sim 仿真环境（保证 SimulationApp 初始化顺序正确）
+        # 1) 先启动 Isaac Sim 仿真环境（默认启用官方 T800 Pro SI->USD 单位换算 PD + 500 Hz 物理内环）
+        self.use_official_pd = not bool(getattr(args, "legacy_isaac_pd", False))
+        self.movable_joint_order = get_movable_joint_order(self.urdf)
+        self._applied_gains_rad: dict[str, tuple[float, float]] = {}
         self.env = IsaacGraspEnv(
             table_cfg=self.table_cfg,
             urdf=self.urdf,
             leg_mode=args.leg_mode,
             base_xy=base_xy,
             squat_height=init_z,
+            table_elevate_m=float(args.table_elevate_m),
             headless=args.headless,
+            use_official_pd=self.use_official_pd,
+            physics_hz_override=int(getattr(args, "physics_hz", 500)),
         )
 
         # 2) 初始化 ROS 2 CycloneDDS（ROS_DOMAIN_ID=69）
@@ -145,6 +157,7 @@ class IsaacEngineAIBridge:
         self._pub_verify_ack = self.node.create_publisher(String, TOPIC_SIM_VERIFY_ACK, 10)
 
         self.node.create_subscription(String, TOPIC_JOINT_COMMAND, self._on_joint_cmd, 10)
+        self.node.create_subscription(String, TOPIC_JOINT_OVERRIDE, self._on_joint_cmd, 10)
         self.node.create_subscription(String, TOPIC_LOWER_CMD, self._on_lower_cmd, 10)
         self.node.create_subscription(String, TOPIC_HEAD_CAMERA_REQUEST, self._on_cam_req, 10)
         self.node.create_subscription(String, TOPIC_SIM_VERIFY_CMD, self._on_verify_cmd, 10)
@@ -187,17 +200,23 @@ class IsaacEngineAIBridge:
                 stderr=subprocess.DEVNULL,
             )
 
-        # 预热头部与双视角验证相机渲染管线（避免 RTX 5090 首帧空缓冲/首次编译着色器超时）
+        # 预热头部与双视角验证相机渲染管线（循环等待直至首帧 RGBA 非空，避免不同 GPU 首帧延迟导致报错）
         self._pano_cam, self._close_cam = self.env._ensure_verify_cameras()
-        for _ in range(12):
+        for _w in range(60):
             self.env.world.render()
+            if _w >= 8:
+                _h_rgba = self.env._camera_sensor.get_rgba() if self.env._camera_sensor is not None else None
+                if _h_rgba is not None and _h_rgba.size > 0:
+                    break
         _ = self.env.get_head_camera_image()
         _ = self._pano_cam.get_rgba()
         _ = self._close_cam.get_rgba()
 
         print(
             f"[Isaac-EngineAI-Bridge] 虚拟真机硬件桥已就绪: DOMAIN_ID={ENGINEAI_DEFAULT_DOMAIN_ID} "
-            f"RMW={ENGINEAI_DEFAULT_RMW} leg_mode={args.leg_mode} init_xy={base_xy} init_z={init_z:.3f}m",
+            f"RMW={ENGINEAI_DEFAULT_RMW} leg_mode={args.leg_mode} init_xy={base_xy} "
+            f"init_z={init_z:.3f}m table_elevate={float(args.table_elevate_m):+.3f}m "
+            f"official_pd={self.use_official_pd} physics_hz={getattr(args, 'physics_hz', 500)}Hz/100Hz",
             flush=True,
         )
 
@@ -247,24 +266,102 @@ class IsaacEngineAIBridge:
     def _on_shutdown(self, msg: Any) -> None:
         self._shutdown_requested = True
 
-    # ---- 在虚拟硬件边界解析众擎 50-DOF 弧度协议并写入 Isaac Sim --------------
+    # ---- 在虚拟硬件边界解析众擎 43-DOF 弧度协议（含 SI PD 刚度/阻尼实时换算）并写入 Isaac Sim ----
+    def _apply_joint_target_and_gains(
+        self,
+        jn: str,
+        q_rad: float,
+        dq_rad: float,
+        kp_rad: float,
+        kd_rad: float,
+        ff_tau_nm: float = 0.0,
+    ) -> None:
+        if not math.isfinite(q_rad):
+            return
+        # 当启用官方实机 SI PD 时，USD DriveAPI 本身无前馈力矩字段，利用数学恒等式
+        # τ = kp*(q_cmd - q) + τ_ff = kp*((q_cmd + τ_ff/kp) - q) 精确实现重力补偿前馈，
+        # 同时 100% 保持官方实机 PD 刚度/阻尼（120/30/20 N·m/rad）与 500 Hz 内环不变。
+        q_eff_rad = float(q_rad)
+        if self.use_official_pd and math.isfinite(ff_tau_nm) and abs(ff_tau_nm) > 1e-6 and kp_rad > 1e-3:
+            q_eff_rad += float(ff_tau_nm) / float(kp_rad)
+        deg = math.degrees(q_eff_rad)
+        lo, hi = self.env.limits_deg.get(jn, (-180.0, 180.0))
+        clamped_deg = max(lo, min(hi, deg))
+        drv = self.env.teleop_mod.make_drive(self.env.stage, jn)
+        drv.GetTargetPositionAttr().Set(float(clamped_deg))
+        if math.isfinite(dq_rad):
+            drv.GetTargetVelocityAttr().Set(float(math.degrees(dq_rad)))
+        self.env._last_cmd_deg[jn] = clamped_deg
+
+        # 实时同步官方 ROS 2 传来的 SI 刚度/阻尼 (N·m/rad, N·m·s/rad) -> USD DriveAPI (N·m/deg) 与 PhysX 运行时增益
+        if self.use_official_pd and math.isfinite(kp_rad) and math.isfinite(kd_rad):
+            prev = self._applied_gains_rad.get(jn)
+            if prev is None or abs(prev[0] - kp_rad) > 1e-4 or abs(prev[1] - kd_rad) > 1e-5:
+                r2d = math.pi / 180.0
+                drv.GetStiffnessAttr().Set(float(kp_rad * r2d))
+                drv.GetDampingAttr().Set(float(kd_rad * r2d))
+                if self.env.art is not None and jn in self.env._dof_map:
+                    try:
+                        idx = self.env._dof_map[jn]
+                        # ArticulationView.set_gains 使用 SI 国际单位 (N·m/rad, N·m·s/rad)
+                        self.env.art._articulation_view.set_gains(
+                            kps=np.array([kp_rad], dtype=np.float32),
+                            kds=np.array([kd_rad], dtype=np.float32),
+                            joint_indices=np.array([idx], dtype=np.int32),
+                        )
+                    except Exception:  # noqa: BLE001
+                        pass
+                self._applied_gains_rad[jn] = (kp_rad, kd_rad)
+
     def _apply_engineai_joint_command(self, payload: dict[str, Any]) -> int:
+        if payload.get("mode") == "override" or "joint_indices" in payload:
+            indices = payload["joint_indices"]
+            pos_rad = payload.get("target_positions") or payload.get("position") or []
+            vel_rad = payload.get("target_velocities") or payload.get("velocity") or [0.0] * len(pos_rad)
+            ff_rad = payload.get("feed_forward_torque") or payload.get("torque") or [0.0] * len(pos_rad)
+            kps_rad = payload["stiffness"]
+            kds_rad = payload.get("damping") or [0.0] * len(pos_rad)
+            names = payload.get("joint_names")
+            weight = float(payload.get("weight", 1.0))
+            if len(indices) != len(pos_rad) or len(indices) != len(kps_rad):
+                raise ValueError(
+                    f"JointOverrideCommand 长度不一致: idx={len(indices)} pos={len(pos_rad)} kp={len(kps_rad)}"
+                )
+            if weight <= 0.0:
+                self._total_sdk_cmds += 1
+                return int(payload.get("seq", self._total_sdk_cmds))
+            for k, (j_idx, q_r, dq_r, ff_t, kp_r, kd_r) in enumerate(
+                zip(indices, pos_rad, vel_rad, ff_rad, kps_rad, kds_rad)
+            ):
+                if float(kp_r) <= 0.0:
+                    continue
+                idx_i = int(j_idx)
+                if names and k < len(names):
+                    jn = str(names[k])
+                elif 0 <= idx_i < len(self.movable_joint_order):
+                    jn = self.movable_joint_order[idx_i]
+                else:
+                    continue
+                if jn in LEG_SAFE_LIMITS_DEG:
+                    continue  # 上肢覆盖指令严禁覆盖下肢 12 关节
+                self._apply_joint_target_and_gains(
+                    jn, float(q_r), float(dq_r), float(kp_r) * weight, float(kd_r) * weight, float(ff_t) * weight
+                )
+            self._total_sdk_cmds += 1
+            return int(payload.get("seq", self._total_sdk_cmds))
+
         names = payload["joint_names"]
         pos_rad = payload["position"]
+        vel_rad = payload.get("velocity") or [0.0] * len(pos_rad)
+        ff_rad = payload.get("feed_forward_torque") or payload.get("torque") or [0.0] * len(pos_rad)
         kps_rad = payload["stiffness"]
+        kds_rad = payload.get("damping") or [0.0] * len(pos_rad)
         if len(names) != len(pos_rad) or len(names) != len(kps_rad):
             raise ValueError(f"JointCommand 长度不一致: names={len(names)} pos={len(pos_rad)} kp={len(kps_rad)}")
-        for jn, q_r, kp_r in zip(names, pos_rad, kps_rad):
+        for jn, q_r, dq_r, ff_t, kp_r, kd_r in zip(names, pos_rad, vel_rad, ff_rad, kps_rad, kds_rad):
             if float(kp_r) <= 0.0:
                 continue  # 增益为 0 的关节（下肢 12 轴）由下肢控制器接管，不覆盖
-            q_val = float(q_r)
-            if not math.isfinite(q_val):
-                continue
-            deg = math.degrees(q_val)
-            lo, hi = self.env.limits_deg.get(jn, (-180.0, 180.0))
-            clamped_deg = max(lo, min(hi, deg))
-            self.env.teleop_mod.set_target(self.env.stage, jn, clamped_deg)
-            self.env._last_cmd_deg[jn] = clamped_deg
+            self._apply_joint_target_and_gains(jn, float(q_r), float(dq_r), float(kp_r), float(kd_r), float(ff_t))
         self._total_sdk_cmds += 1
         return int(payload.get("seq", self._total_sdk_cmds))
 
@@ -378,7 +475,7 @@ class IsaacEngineAIBridge:
         )
         cv2.putText(
             combo,
-            "HAND / TABLE_LEG CLOSEUP (DOMAIN=69, 50-DOF RAD)",
+            "HAND / TABLE_LEG CLOSEUP (DOMAIN=69, 43-DOF OFFICIAL PD 500Hz)",
             (812, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.62, (0, 255, 200), 1, cv2.LINE_AA,
         )
         self._ff.stdin.write(combo.tobytes())

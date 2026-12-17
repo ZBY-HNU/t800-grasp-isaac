@@ -62,15 +62,29 @@ class Joint:
 
 @dataclass
 class URDFModel:
-    """URDF 运动学树（只含运动学，不含惯量 / 网格）。"""
-    joints: dict = field(default_factory=dict)        # name -> Joint
-    child_joint: dict = field(default_factory=dict)   # child link -> Joint
+    """URDF 运动学与静态重力补偿模型（零 Isaac 依赖）。"""
+    joints: dict = field(default_factory=dict)          # name -> Joint
+    child_joint: dict = field(default_factory=dict)     # child link -> Joint
+    link_inertials: dict = field(default_factory=dict)  # link -> (mass_kg, com_xyz_local)
     root: str = "LINK_BASE"
 
     @classmethod
     def load(cls, path: str | Path) -> "URDFModel":
         root = ET.parse(str(path)).getroot()
         model = cls()
+        for lk in root.findall("link"):
+            lname = lk.get("name")
+            inert = lk.find("inertial")
+            if lname and inert is not None:
+                m_el = inert.find("mass")
+                o_el = inert.find("origin")
+                mass = float(m_el.get("value", "0.0")) if m_el is not None else 0.0
+                com = np.array(
+                    [float(v) for v in (o_el.get("xyz", "0 0 0") if o_el is not None else "0 0 0").split()],
+                    dtype=float,
+                )
+                if mass > 0.0:
+                    model.link_inertials[lname] = (mass, com)
         for j in root.findall("joint"):
             o = j.find("origin")
             xyz = [float(v) for v in (o.get("xyz", "0 0 0") if o is not None else "0 0 0").split()]
@@ -145,6 +159,67 @@ class URDFModel:
 
     def efforts(self, names: list) -> np.ndarray:
         return np.array([self.joints[n].effort for n in names])
+
+    def gravity_torques(
+        self,
+        joint_names: list[str],
+        q: dict[str, float],
+        g_base: tuple[float, float, float] | np.ndarray = (0.0, 0.0, -9.81),
+    ) -> dict[str, float]:
+        """计算静态重力补偿前馈力矩 τ_ff（N·m，纯 NumPy 解析计算，供实机 PD 与官方 PD 仿真使用）。
+
+        物理定义：τ_ff,j = -∑_{L ∈ desc(j)} ((p_com,L - o_j) × (m_L · g_base)) · w_j = +∂U/∂q_j，
+        施加在电机前馈项 feed_forward_torque 后与重力矩严格抵消，消除软 PD 下的手臂自重静差。
+        """
+        g_vec = np.asarray(g_base, dtype=float).reshape(3)
+        target_set = set(joint_names)
+
+        # 一次性遍历树求出所有 link 位姿与目标关节的基座系轴线/原点
+        children_map: dict[str, list[Joint]] = {}
+        for j in self.joints.values():
+            children_map.setdefault(j.parent, []).append(j)
+
+        T_link: dict[str, np.ndarray] = {self.root: np.eye(4, dtype=float)}
+        joint_geom: dict[str, tuple[np.ndarray, np.ndarray]] = {}
+        desc_links: dict[str, list[str]] = {n: [] for n in joint_names}
+
+        def _dfs(parent_link: str, active_ancestors: list[str]) -> None:
+            T_p = T_link[parent_link]
+            for j in children_map.get(parent_link, ()):
+                T_j = T_p @ j.origin
+                next_anc = active_ancestors
+                if j.jtype in ("revolute", "continuous"):
+                    if j.name in target_set:
+                        joint_geom[j.name] = (T_j[:3, :3] @ j.axis, T_j[:3, 3].copy())
+                        next_anc = active_ancestors + [j.name]
+                    T_c = T_j @ make_T(axis_angle(j.axis, float(q.get(j.name, 0.0))))
+                else:
+                    T_c = T_j
+                T_link[j.child] = T_c
+                if j.child in self.link_inertials:
+                    for anc in next_anc:
+                        desc_links[anc].append(j.child)
+                _dfs(j.child, next_anc)
+
+        _dfs(self.root, [])
+
+        taus: dict[str, float] = {}
+        for jn in joint_names:
+            if jn not in joint_geom:
+                taus[jn] = 0.0
+                continue
+            w_j, o_j = joint_geom[jn]
+            tau_val = 0.0
+            for lk in desc_links[jn]:
+                mass, com_local = self.link_inertials[lk]
+                T_l = T_link[lk]
+                p_com = T_l[:3, :3] @ com_local + T_l[:3, 3]
+                tau_val -= float(np.dot(np.cross(p_com - o_j, mass * g_vec), w_j))
+            eff = float(self.joints[jn].effort)
+            if eff > 0.0:
+                tau_val = float(np.clip(tau_val, -0.8 * eff, 0.8 * eff))
+            taus[jn] = tau_val
+        return taus
 
 
 class ChainIK:

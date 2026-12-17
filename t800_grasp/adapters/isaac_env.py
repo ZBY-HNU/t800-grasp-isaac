@@ -49,14 +49,21 @@ class IsaacGraspEnv:
         leg_mode: str = "ik",
         base_xy: tuple[float, float] | None = None,
         squat_height: float | None = None,
+        table_elevate_m: float = 0.0,
         headless: bool = False,
+        use_official_pd: bool = True,
+        physics_hz_override: int | None = 500,
         experience_kit: str = "/home/aris/venvs/isaacsim/lib/python3.12/site-packages/isaacsim/apps/isaacsim.exp.full.kit",
     ):
         os.environ.setdefault("OMNI_KIT_ACCEPT_EULA", "YES")
         self.table_cfg = table_cfg
         self.urdf = urdf
         self.leg_mode = str(leg_mode)
+        self.table_elevate_m = max(0.0, float(table_elevate_m))
         self.headless = bool(headless)
+        self.use_official_pd = bool(use_official_pd)
+        self.physics_hz_override = int(physics_hz_override) if physics_hz_override is not None else None
+        self.has_gt_table_pose = True
 
         scene_cfg = table_cfg["scene"]
         sim_cfg = table_cfg["sim"]
@@ -96,7 +103,30 @@ class IsaacGraspEnv:
         except Exception:  # noqa: BLE001
             pass
 
-        # 2) 设置初始站位与底座动力学模式
+        # 2) 设置初始站位、可选运行时垫高桌子与底座动力学模式
+        if self.table_elevate_m > 1e-4:
+            from pxr import UsdGeom, UsdPhysics
+            table_prim = self.stage.GetPrimAtPath(self.table_prim)
+            if table_prim and table_prim.IsValid():
+                t_attr = table_prim.GetAttribute("xformOp:translate")
+                t_pos = t_attr.Get() if (t_attr and t_attr.IsValid()) else Gf.Vec3d(*scene_cfg["table_world_xyz_m"])
+                tx, ty, tz0 = float(t_pos[0]), float(t_pos[1]), float(t_pos[2])
+                t_attr.Set(Gf.Vec3d(tx, ty, tz0 + self.table_elevate_m))
+                # 在垫高后的桌子下方放置静态支撑底座（仅运行时创建，零修改原始 USD 文件）
+                riser = UsdGeom.Cube.Define(self.stage, "/World/TableRiser")
+                riser.CreateSizeAttr().Set(1.0)
+                hx, hy, _ = [float(v) for v in table_cfg["table"]["half_xyz_m"]]
+                xf = UsdGeom.Xformable(riser.GetPrim())
+                xf.ClearXformOpOrder()
+                xf.AddTranslateOp().Set(Gf.Vec3d(tx, ty, tz0 + 0.5 * self.table_elevate_m))
+                xf.AddScaleOp().Set(Gf.Vec3f(2.0 * hx + 0.02, 2.0 * hy + 0.02, self.table_elevate_m))
+                UsdPhysics.CollisionAPI.Apply(riser.GetPrim())
+                print(
+                    f"[INFO] 运行时已将桌子整体垫高 +{self.table_elevate_m:.3f} m "
+                    f"(Table2 z={tz0 + self.table_elevate_m:.3f} m，已添加静态垫高台 /World/TableRiser)",
+                    flush=True,
+                )
+
         mount = self.stage.GetPrimAtPath(scene_cfg["robot_mount_prim"])
         spawn_z = 1.07 if self.leg_mode == "policy" else init_z
         mount.GetAttribute("xformOp:translate").Set(Gf.Vec3d(init_xy[0], init_xy[1], spawn_z))
@@ -129,26 +159,57 @@ class IsaacGraspEnv:
         wrist_max_f = float(sim_cfg.get("wrist_torque_limit_nm", 5.0))
         finger_drv_max = min(finger_max_f, 0.95)
         wrist_drv_max = min(wrist_max_f, 4.50)
-        for _jn in ARM_L[:5] + ARM_R[:5]:
-            _drv = teleop_mod.make_drive(self.stage, _jn)
-            _drv.GetStiffnessAttr().Set(200.0)
-            _drv.GetDampingAttr().Set(8.0)
-        for _jn in HAND_L + HAND_R:
-            _drv = teleop_mod.make_drive(self.stage, _jn)
-            _drv.GetStiffnessAttr().Set(0.5)
-            _drv.GetDampingAttr().Set(0.12)
-            _drv.GetMaxForceAttr().Set(finger_drv_max)
-        for _jn in WRIST_JOINTS:
-            _drv = teleop_mod.make_drive(self.stage, _jn)
-            _drv.GetStiffnessAttr().Set(3.5)
-            _drv.GetDampingAttr().Set(0.50)
-            _drv.GetMaxForceAttr().Set(wrist_drv_max)
-        print(
-            f"[INFO] 已配置上肢柔顺 PD 与 DriveAPI.maxForce: "
-            f"arm(kp=200, kd=8), finger(kp=0.5, kd=0.12, maxForce={finger_drv_max:.2f}/{finger_max_f:.1f} N·m), "
-            f"wrist(kp=3.5, kd=0.50, maxForce={wrist_drv_max:.2f}/{wrist_max_f:.1f} N·m)",
-            flush=True,
-        )
+        if self.use_official_pd:
+            # 严格按众擎官方 t800pro/pd_joint_test.yaml 的 SI 国际单位 (N·m/rad, N·m·s/rad)
+            # 乘以 π/180 换算为 Isaac USD DriveAPI 单位 (N·m/deg, N·m·s/deg)，消除 57.3× 刚度失配
+            from .engineai_ros2_env import EngineAIJointGains
+            _og = EngineAIJointGains()
+            _r2d = math.pi / 180.0
+            for _jn in ARM_L[:5] + ARM_R[:5]:
+                _drv = teleop_mod.make_drive(self.stage, _jn)
+                _drv.GetStiffnessAttr().Set(_og.arm_kp_rad * _r2d)
+                _drv.GetDampingAttr().Set(_og.arm_kd_rad * _r2d)
+            for _jn in WRIST_JOINTS:
+                _drv = teleop_mod.make_drive(self.stage, _jn)
+                _drv.GetStiffnessAttr().Set(_og.wrist_kp_rad * _r2d)
+                _drv.GetDampingAttr().Set(_og.wrist_kd_rad * _r2d)
+                _drv.GetMaxForceAttr().Set(wrist_drv_max)
+            for _jn in HAND_L + HAND_R:
+                _drv = teleop_mod.make_drive(self.stage, _jn)
+                _drv.GetStiffnessAttr().Set(_og.finger_kp_rad * _r2d)
+                _drv.GetDampingAttr().Set(_og.finger_kd_rad * _r2d)
+                _drv.GetMaxForceAttr().Set(finger_drv_max)
+            _tdrv = teleop_mod.make_drive(self.stage, "J12_TORSO_YAW")
+            _tdrv.GetStiffnessAttr().Set(_og.torso_kp_rad * _r2d)
+            _tdrv.GetDampingAttr().Set(_og.torso_kd_rad * _r2d)
+            print(
+                f"[INFO] 已启用众擎官方 T800 Pro SI->USD 单位换算 PD (×π/180): "
+                f"arm({_og.arm_kp_rad}/{_og.arm_kd_rad} N·m/rad -> {_og.arm_kp_rad*_r2d:.3f}/{_og.arm_kd_rad*_r2d:.4f} N·m/deg), "
+                f"wrist({_og.wrist_kp_rad}/{_og.wrist_kd_rad} -> {_og.wrist_kp_rad*_r2d:.3f}/{_og.wrist_kd_rad*_r2d:.4f}, maxF={wrist_drv_max:.2f}), "
+                f"finger({_og.finger_kp_rad}/{_og.finger_kd_rad} -> {_og.finger_kp_rad*_r2d:.3f}/{_og.finger_kd_rad*_r2d:.5f}, maxF={finger_drv_max:.2f})",
+                flush=True,
+            )
+        else:
+            for _jn in ARM_L[:5] + ARM_R[:5]:
+                _drv = teleop_mod.make_drive(self.stage, _jn)
+                _drv.GetStiffnessAttr().Set(200.0)
+                _drv.GetDampingAttr().Set(8.0)
+            for _jn in HAND_L + HAND_R:
+                _drv = teleop_mod.make_drive(self.stage, _jn)
+                _drv.GetStiffnessAttr().Set(0.5)
+                _drv.GetDampingAttr().Set(0.12)
+                _drv.GetMaxForceAttr().Set(finger_drv_max)
+            for _jn in WRIST_JOINTS:
+                _drv = teleop_mod.make_drive(self.stage, _jn)
+                _drv.GetStiffnessAttr().Set(3.5)
+                _drv.GetDampingAttr().Set(0.50)
+                _drv.GetMaxForceAttr().Set(wrist_drv_max)
+            print(
+                f"[INFO] 已配置上肢柔顺 PD 与 DriveAPI.maxForce: "
+                f"arm(kp=200, kd=8), finger(kp=0.5, kd=0.12, maxForce={finger_drv_max:.2f}/{finger_max_f:.1f} N·m), "
+                f"wrist(kp=3.5, kd=0.50, maxForce={wrist_drv_max:.2f}/{wrist_max_f:.1f} N·m)",
+                flush=True,
+            )
         # 必须在 world.reset() 之前设置 12 个腿关节的 USD 驱动增益（与同事脚本 L270-275 一致），
         # 否则 PhysX 会缓存过小的默认刚度导致腿关节乱晃！
         for name in teleop_mod.LEG_JOINTS:
@@ -195,8 +256,13 @@ class IsaacGraspEnv:
         self._head_yaw_rad = float(scene_cfg["head_yaw_rad"])
         for _hj in ("J41_HEAD_PITCH", "J42_HEAD_YAW"):
             _hdrv = teleop_mod.make_drive(self.stage, _hj)
-            _hdrv.GetStiffnessAttr().Set(200.0)
-            _hdrv.GetDampingAttr().Set(5.0)
+            if self.use_official_pd:
+                _r2d = math.pi / 180.0
+                _hdrv.GetStiffnessAttr().Set(100.0 * _r2d)
+                _hdrv.GetDampingAttr().Set(1.0 * _r2d)
+            else:
+                _hdrv.GetStiffnessAttr().Set(200.0)
+                _hdrv.GetDampingAttr().Set(5.0)
             _hdrv.GetMaxForceAttr().Set(50.0)
         teleop_mod.set_target(self.stage, "J41_HEAD_PITCH", math.degrees(self._head_pitch_rad))
         teleop_mod.set_target(self.stage, "J42_HEAD_YAW", math.degrees(self._head_yaw_rad))
@@ -206,10 +272,24 @@ class IsaacGraspEnv:
         ):
             teleop_mod.set_target(self.stage, jn, deg)
 
-        # 4) 初始化 World（200 Hz 物理 / 100 Hz 渲染与控制）
-        physics_dt = 1.0 / float(sim_cfg["physics_hz"])
-        control_dt = 1.0 / float(sim_cfg["control_hz"])
+        # 2.5) 运行时将手指橡胶材质摩擦系数由虚高 1.0/0.9 修正为贴近真机的 0.50/0.40（零修改原始 .usda）
+        _hand_mat = self.stage.GetPrimAtPath("/World/PhysicsMaterials/HandRubber")
+        if _hand_mat and _hand_mat.IsValid():
+            _sf = _hand_mat.GetAttribute("physics:staticFriction")
+            _df = _hand_mat.GetAttribute("physics:dynamicFriction")
+            if _sf and _sf.IsValid():
+                _sf.Set(0.50)
+            if _df and _df.IsValid():
+                _df.Set(0.40)
+            print("[INFO] 运行时已将手指材质 HandRubber 摩擦系数修正为贴近真机值: static=0.50, dynamic=0.40", flush=True)
+
+        # 4) 初始化 World（默认 200 Hz；官方 SDK 仿真桥可切 500 Hz 对齐真机 PD 内环 / 100 Hz 控制）
+        physics_hz = float(self.physics_hz_override or sim_cfg["physics_hz"])
+        control_hz = float(sim_cfg["control_hz"])
+        physics_dt = 1.0 / physics_hz
+        control_dt = 1.0 / control_hz
         self._substeps = max(1, int(round(control_dt / physics_dt)))
+        print(f"[INFO] PhysX 仿真步频={physics_hz:.0f} Hz (dt={physics_dt*1000:.1f} ms), 控制步频={control_hz:.0f} Hz (substeps={self._substeps})", flush=True)
         self.world = World(physics_prim_path="/World/physicsScene", physics_dt=physics_dt, rendering_dt=control_dt)
         self.world.reset()
         self.world.step(render=False)
@@ -223,6 +303,18 @@ class IsaacGraspEnv:
                 np.array([self._head_pitch_rad], dtype=np.float32),
                 joint_indices=[self._dof_map["J41_HEAD_PITCH"]],
             )
+        # 同步初始化双臂收拢姿位置与零速度，彻底消除官方低阻尼 PD 下开场 25° 阶跃导致的弹簧抖动
+        _init_arm_pairs = [
+            ("J13_SHOULDER_PITCH_L", math.radians(10.0)),
+            ("J27_SHOULDER_PITCH_R", math.radians(10.0)),
+            ("J16_ELBOW_PITCH_L", math.radians(-25.0)),
+            ("J30_ELBOW_PITCH_R", math.radians(-25.0)),
+        ]
+        _arm_init_idx = [self._dof_map[n] for n, _ in _init_arm_pairs if n in self._dof_map]
+        _arm_init_pos = np.array([v for n, v in _init_arm_pairs if n in self._dof_map], dtype=np.float32)
+        if _arm_init_idx:
+            self.art.set_joint_positions(_arm_init_pos, joint_indices=_arm_init_idx)
+            self.art.set_joint_velocities(np.zeros_like(_arm_init_pos), joint_indices=_arm_init_idx)
         if self.leg_mode == "ik" and hasattr(self, "_ik_q_init"):
             _leg_idx = [self._dof_map[n] for n in leg_mod.LEG_ORDER if n in self._dof_map]
             _leg_pos = np.array([self._ik_q_init[i] for i, n in enumerate(leg_mod.LEG_ORDER) if n in self._dof_map], dtype=np.float32)
@@ -317,7 +409,7 @@ class IsaacGraspEnv:
             print(f"[WARN] 头部相机传感器初始化失败（{exc}）", flush=True)
             return None
 
-    # ---- 上肢控制下发（独立左右臂/手，关闭自动镜像） ------------------------
+    # ---- 上肢控制下发（独立左右臂/手，关闭自动镜像；官方 PD 下自动叠加 URDF 静态重力补偿） --------
     def set_upper_body_targets_rad(
         self,
         arm_L: np.ndarray,
@@ -332,8 +424,23 @@ class IsaacGraspEnv:
             + list(zip(HAND_L, hand_L))
             + list(zip(HAND_R, hand_R))
         )
+        ff_offset_rad: dict[str, float] = {}
+        if self.use_official_pd:
+            from .engineai_ros2_env import EngineAIJointGains
+            og = EngineAIJointGains()
+            q_gc = {n: float(r) for n, r in pairs}
+            q_gc["J12_TORSO_YAW"] = math.radians(float(self._last_cmd_deg.get("J12_TORSO_YAW", 0.0)))
+            T_base = self.get_base_world_pose()
+            g_base = T_base[:3, :3].T @ np.array([0.0, 0.0, -9.81], dtype=float)
+            taus = self.urdf.gravity_torques(ARM_L + ARM_R, q_gc, g_base=g_base)
+            wrist_set = set(WRIST_JOINTS)
+            for jn, tau in taus.items():
+                kp = og.wrist_kp_rad if jn in wrist_set else og.arm_kp_rad
+                if kp > 1e-3:
+                    ff_offset_rad[jn] = float(tau) / float(kp)
         for name, rad in pairs:
-            deg = math.degrees(float(rad))
+            eff_rad = float(rad) + ff_offset_rad.get(name, 0.0)
+            deg = math.degrees(eff_rad)
             lo, hi = self.limits_deg.get(name, (-180.0, 180.0))
             deg_clamped = max(lo, min(hi, deg))
             self.teleop_mod.set_target(self.stage, name, deg_clamped)
@@ -430,8 +537,9 @@ class IsaacGraspEnv:
             c.initialize()
             return c
 
-        pano = _make_lookat_cam("/World/VerifyPanoCam", (-1.25, -1.20, 1.35), (0.0, 0.0, 0.72), focal_mm=24.0)
-        closeup = _make_lookat_cam("/World/VerifyCloseupCam", (-0.32, 0.78, 0.84), (-0.12, 0.25, 0.72), focal_mm=32.0)
+        dz_cam = float(self.table_elevate_m)
+        pano = _make_lookat_cam("/World/VerifyPanoCam", (-1.25, -1.20, 1.35 + dz_cam * 0.7), (0.0, 0.0, 0.72 + dz_cam), focal_mm=24.0)
+        closeup = _make_lookat_cam("/World/VerifyCloseupCam", (-0.32, 0.78, 0.84 + dz_cam), (-0.12, 0.25, 0.72 + dz_cam), focal_mm=32.0)
         self._verify_cams = (pano, closeup)
         return self._verify_cams
 
