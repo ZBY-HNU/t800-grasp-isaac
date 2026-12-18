@@ -165,6 +165,7 @@ class URDFModel:
         joint_names: list[str],
         q: dict[str, float],
         g_base: tuple[float, float, float] | np.ndarray = (0.0, 0.0, -9.81),
+        extra_link_masses: dict[str, tuple[float, tuple[float, float, float]]] | None = None,
     ) -> dict[str, float]:
         """计算静态重力补偿前馈力矩 τ_ff（N·m，纯 NumPy 解析计算，供实机 PD 与官方 PD 仿真使用）。
 
@@ -196,7 +197,7 @@ class URDFModel:
                 else:
                     T_c = T_j
                 T_link[j.child] = T_c
-                if j.child in self.link_inertials:
+                if j.child in self.link_inertials or (extra_link_masses and j.child in extra_link_masses):
                     for anc in next_anc:
                         desc_links[anc].append(j.child)
                 _dfs(j.child, next_anc)
@@ -211,10 +212,15 @@ class URDFModel:
             w_j, o_j = joint_geom[jn]
             tau_val = 0.0
             for lk in desc_links[jn]:
-                mass, com_local = self.link_inertials[lk]
                 T_l = T_link[lk]
-                p_com = T_l[:3, :3] @ com_local + T_l[:3, 3]
-                tau_val -= float(np.dot(np.cross(p_com - o_j, mass * g_vec), w_j))
+                if lk in self.link_inertials:
+                    mass, com_local = self.link_inertials[lk]
+                    p_com = T_l[:3, :3] @ com_local + T_l[:3, 3]
+                    tau_val -= float(np.dot(np.cross(p_com - o_j, mass * g_vec), w_j))
+                if extra_link_masses and lk in extra_link_masses:
+                    ex_mass, ex_com = extra_link_masses[lk]
+                    p_ex = T_l[:3, :3] @ np.asarray(ex_com, dtype=float) + T_l[:3, 3]
+                    tau_val -= float(np.dot(np.cross(p_ex - o_j, float(ex_mass) * g_vec), w_j))
             eff = float(self.joints[jn].effort)
             if eff > 0.0:
                 tau_val = float(np.clip(tau_val, -0.8 * eff, 0.8 * eff))

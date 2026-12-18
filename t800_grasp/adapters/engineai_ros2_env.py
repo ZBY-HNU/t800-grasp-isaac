@@ -669,6 +669,10 @@ class EngineAIRos2Env:
     def set_torso_yaw_rad(self, yaw_rad: float) -> None:
         self._torso_yaw_rad = float(yaw_rad)
 
+    def set_payload_mass_kg(self, total_mass_kg: float) -> None:
+        """设置全身抬升阶段双腕共同承担的外部负载质量（kg，纯上肢模式始终为 0.0）。"""
+        self._payload_mass_kg = max(0.0, float(total_mass_kg))
+
     def _publish_joint_command(self, seq: int) -> None:
         targets = self._pending_targets_rad or {
             "J12_TORSO_YAW": self._torso_yaw_rad,
@@ -680,6 +684,18 @@ class EngineAIRos2Env:
         q_gc.update(targets)
         g_base = self._base_T[:3, :3].T @ np.array([0.0, 0.0, -9.81], dtype=float)
         ff_torques = self.urdf.gravity_torques(ARM_L + ARM_R, q_gc, g_base=g_base)
+        # 全身抬升/保持阶段叠加外部负载（如 10 kg 桌子，每腕 5 kg）前馈补偿，仅作用于大臂 10 关节，绝不叠加到手腕/手指
+        payload_kg = float(getattr(self, "_payload_mass_kg", 0.0))
+        if payload_kg > 1e-4 and not self.upper_body_only:
+            half_m = 0.5 * payload_kg
+            extra_m = {
+                "LINK_WRIST_ROLL_L": (half_m, (0.0, 0.0, 0.0)),
+                "LINK_WRIST_ROLL_R": (half_m, (0.0, 0.0, 0.0)),
+            }
+            arm_big = ARM_L[:5] + ARM_R[:5]
+            ff_with_load = self.urdf.gravity_torques(arm_big, q_gc, g_base=g_base, extra_link_masses=extra_m)
+            for jn in arm_big:
+                ff_torques[jn] = ff_with_load[jn]
 
         if self.cmd_mode == "override":
             payload = pack_engineai_override_command_payload(

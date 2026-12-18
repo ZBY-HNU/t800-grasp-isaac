@@ -715,8 +715,12 @@ class GraspFSM:
                 self.lower.set_height_rate(0.010)
             self.lower.request_base_adjust(dz=+cmd_rise)
             soft_phase = True
+            table_mass_kg = float(self.table_cfg.get("table", {}).get("total_mass_kg", 10.0))
+            payload_ramp_ticks = max(1, int(round(1.5 * self.control_hz)))
             max_lift_ticks = int(round(9.0 * self.control_hz))
-            for _ in range(max_lift_ticks):
+            for _lt in range(1, max_lift_ticks + 1):
+                if hasattr(self.env, "set_payload_mass_kg"):
+                    self.env.set_payload_mass_kg(table_mass_kg * min(1.0, _lt / payload_ramp_ticks))
                 st = self._step()
                 if st.get("fault", False):
                     return self._finish(False, "lower_body_fault_during_lift")
